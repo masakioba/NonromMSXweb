@@ -2386,6 +2386,14 @@
 
         this.channelEndTimes = new Array(12).fill(0);
 
+        this.wallNextNoteTime = 0;
+
+        this.wallPsgNextNoteTime = 0;
+
+        this.wallFmNextNoteTime = 0;
+
+        this.wallChannelEndTimes = new Array(12).fill(0);
+
         this.octave = 4;
 
         this.defaultLen = 4;
@@ -2544,13 +2552,32 @@
 
 
 
+      getWallNowSec() {
+        return (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+      }
+
       isPlaying(ch = 0) {
 
-        if (!this.ctx) return false;
+        const c = Math.floor(Number(ch));
+
+        // When browser Autoplay Policy suspends AudioContext, ctx.currentTime freezes at 0.
+        // Fall back to wall-clock end times so MSX-BASIC `IF PLAY(0) THEN ...` never deadlocks!
+        if (!this.ctx || this.ctx.state !== 'running') {
+          const wNow = this.getWallNowSec() + 0.02;
+          if (c <= 0) {
+            if (this.wallNextNoteTime > wNow || this.wallPsgNextNoteTime > wNow || this.wallFmNextNoteTime > wNow) return true;
+            return this.wallChannelEndTimes.some((t) => t > wNow);
+          }
+          if (c >= 1 && c <= 3) {
+            return this.wallChannelEndTimes[c - 1] > wNow || (this.wallPsgNextNoteTime <= wNow && this.wallChannelEndTimes[3 + c - 1] > wNow);
+          }
+          if (c >= 4 && c <= this.wallChannelEndTimes.length) {
+            return this.wallChannelEndTimes[c - 1] > wNow;
+          }
+          return false;
+        }
 
         const now = this.ctx.currentTime + 0.02;
-
-        const c = Math.floor(Number(ch));
 
         if (c <= 0) {
 
@@ -3083,6 +3110,14 @@
           this.channelEndTimes.fill(this.ctx.currentTime);
 
         }
+
+        this.wallNextNoteTime = 0;
+
+        this.wallPsgNextNoteTime = 0;
+
+        this.wallFmNextNoteTime = 0;
+
+        this.wallChannelEndTimes.fill(0);
 
       }
 
@@ -3654,7 +3689,7 @@
 
             const effVol = (volume / 15) * (maxInstVol / 15) * 0.22;
 
-            if (effVol > 0) {
+            if (effVol > 0 && ctx.state === 'running') {
 
               this.triggerFMRhythm(ctx, mask, chTime, effVol);
 
@@ -3668,7 +3703,11 @@
 
         const slot = chIdx < this.channelEndTimes.length ? chIdx : 6;
 
-        this.channelEndTimes[slot] = Math.max(this.channelEndTimes[slot], chTime);
+        if (ctx.state === 'running') {
+
+          this.channelEndTimes[slot] = Math.max(this.channelEndTimes[slot], chTime);
+
+        }
 
         return chTime;
 
@@ -3690,15 +3729,25 @@
 
         if (!ctx) return;
 
+        const audioRunning = (ctx.state === 'running');
+
         const now = ctx.currentTime;
 
         const isFMDevice = (device === 2);
 
-        const prevTime = isFMDevice ? this.fmNextNoteTime : this.psgNextNoteTime;
+        const prevTime = audioRunning ? (isFMDevice ? this.fmNextNoteTime : this.psgNextNoteTime) : now;
 
         const baseStart = Math.max(prevTime, now + 0.02);
 
         let maxEndTime = baseStart;
+
+        const wallNow = this.getWallNowSec();
+
+        const prevWall = isFMDevice ? this.wallFmNextNoteTime : this.wallPsgNextNoteTime;
+
+        const wallBaseStart = Math.max(prevWall, wallNow + 0.02);
+
+        let maxWallEndTime = wallBaseStart;
 
         const semitoneMap = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
@@ -3721,6 +3770,14 @@
             const rEnd = this.playFMRhythmMML(ctx, str, baseStart, chIdx);
 
             if (rEnd > maxEndTime) maxEndTime = rEnd;
+
+            const rWallEnd = wallBaseStart + Math.max(0, rEnd - baseStart);
+
+            const rSlot = chIdx < this.wallChannelEndTimes.length ? chIdx : 6;
+
+            this.wallChannelEndTimes[rSlot] = Math.max(this.wallChannelEndTimes[rSlot], rWallEnd);
+
+            if (rWallEnd > maxWallEndTime) maxWallEndTime = rWallEnd;
 
             continue;
 
@@ -3966,7 +4023,7 @@
 
 
 
-              if (ch !== 'R' && volume > 0) {
+              if (ch !== 'R' && volume > 0 && audioRunning) {
 
                 const midi = (octave + 1) * 12 + semi + (useFM ? this.fmPitchShift : 0);
 
@@ -4030,9 +4087,19 @@
 
             : (isFMDevice ? Math.min(11, 3 + chIdx) : Math.min(2, chIdx));
 
-          this.channelEndTimes[endSlot] = Math.max(this.channelEndTimes[endSlot], chTime);
+          if (audioRunning) {
+
+            this.channelEndTimes[endSlot] = Math.max(this.channelEndTimes[endSlot], chTime);
+
+          }
+
+          const chWallEnd = wallBaseStart + Math.max(0, chTime - baseStart);
+
+          this.wallChannelEndTimes[endSlot] = Math.max(this.wallChannelEndTimes[endSlot], chWallEnd);
 
           if (chTime > maxEndTime) maxEndTime = chTime;
+
+          if (chWallEnd > maxWallEndTime) maxWallEndTime = chWallEnd;
 
           if (channels.length === 1) {
 
@@ -4050,11 +4117,21 @@
 
         }
 
-        if (isFMDevice) this.fmNextNoteTime = maxEndTime;
+        if (audioRunning) {
 
-        else this.psgNextNoteTime = maxEndTime;
+          if (isFMDevice) this.fmNextNoteTime = maxEndTime;
 
-        this.nextNoteTime = Math.max(this.psgNextNoteTime, this.fmNextNoteTime);
+          else this.psgNextNoteTime = maxEndTime;
+
+          this.nextNoteTime = Math.max(this.psgNextNoteTime, this.fmNextNoteTime);
+
+        }
+
+        if (isFMDevice) this.wallFmNextNoteTime = maxWallEndTime;
+
+        else this.wallPsgNextNoteTime = maxWallEndTime;
+
+        this.wallNextNoteTime = Math.max(this.wallPsgNextNoteTime, this.wallFmNextNoteTime);
 
       }
 
@@ -16427,6 +16504,15 @@
 
     const audio = new PSGAudio();
 
+    const unlockAudioOnGesture = () => {
+      if (audio && audio.ctx && audio.ctx.state === 'suspended') {
+        audio.ctx.resume().catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', unlockAudioOnGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', unlockAudioOnGesture, { capture: true, passive: true });
+    window.addEventListener('touchstart', unlockAudioOnGesture, { capture: true, passive: true });
+
     const display = new MSXDisplay();
 
     const interp = new MSXInterpreter(display, audio);
@@ -21941,15 +22027,21 @@
 
       // BAS text or MSX tokenized BASIC
 
-      const text = (bytes.length > 0 && bytes[0] === 0xFF)
+      const text = ((bytes.length > 0 && bytes[0] === 0xFF)
 
         ? interp.detokenizeMsxBasic(bytes)
 
-        : new TextDecoder().decode(bytes);
+        : new TextDecoder().decode(bytes)).replace(/^\uFEFF/, '');
 
       interp.clearProgram();
 
+      interp.resetColors();
+
+      screenEl.focus();
+
       await pasteCodeIntoMSX(text, true);
+
+      screenEl.focus();
 
       return true;
 
