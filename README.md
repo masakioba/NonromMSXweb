@@ -3,6 +3,7 @@
 [NonromMSXweb : MSX互換環境をプレイする](https://masakioba.github.io/NonromMSXweb/)
 
 MSXをウェブで再現する実行環境です。  
+MSX-BASICやMSX-DOSの上のゲームやツールを手軽に動かせます。
 Javascriptでシステムを実装しています。  
 従来の方式のエミュレーターとは異なり新しい方式です。  
 オリジナルのMSXのシステムデータを吸い出す必要がありません。  
@@ -13,7 +14,33 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 ただし内蔵のMSX-DOS 2互換環境のほうが便利です。
 
 ## 説明聞くより見たほうが早い
-[MSX-BASIC ゲーム : Bomber 1 Shiki RIKKO(一式陸攻)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/rikko.bas)
+これらが、Microst MSX-BASICのROMではなくてJavascriptの互換BASICインタプリターで動いていることに注目して欲しい。  
+互換性の高さが分かると思います。  
+[MSX-BASIC ゲーム : Bomber 1 Shiki RIKKO(一式陸攻)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/rikko.bas)  
+ワイルドキャット戦闘機からの攻撃を避けて爆撃するゲーム ....のつもり。マウス操作も可。  
+
+[MSX-BASIC ゲーム : SUPER 2D Grand Prix(スーパー2Dグランプリ)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/sp2dgp.bas)  
+時事ネタ。このゲームを作るために40年無駄にしたという設定のカーレースゲーム ....のつもり。マウス操作も可。  
+
+[MSX-BASIC ゲーム : Typing Shooter (キーボード・タイピングゲーム)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/reversi.bas)  
+左から右に進んで襲ってくるアルファベットを一番左の文字から順番に撃ち落とすタイピングゲームです。  
+一番左のアルファベットを打つと弾が出てアルファベットを撃ち落とせます。  
+弾が左の自分が乗っているロケットに衝突するとゲームオーバーです。  
+
+[MSX-BASIC ゲーム : Down River (川下りゲーム)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/downrive.bas)  
+岸にぶつからないように川下りをします。カーソル左右。。 
+
+[MSX-BASIC ゲーム : Briks (ブロック崩し)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/briks.bas)  
+カーソル左右。マウス操作も可。  
+
+[MSX-BASIC ゲーム : Mole (もぐら叩き)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/mole.bas)  
+マウス操作。  
+
+[MSX-BASIC ゲーム : RIVERSI (オセロ)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/reversi.bas)  
+コンピューターと対戦します。マウス操作も可。  
+
+[MSX-BASIC ゲーム : GOMOKU (五目並べ)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/gomoku.bas)  
+コンピューターと対戦します。マウス操作も可。  
 
 ## 機能
 - MSX-BASIC 互換 (Javascript。ROMではない)
@@ -41,7 +68,7 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 VMware と wineのような違いです。  
 どちらもGNU/Linux上でMicrosfot Windowsのアプリケーションを動かすことができます。  
 しかし両者には決定的な違いがあります。  
-VMware はWindowsアプリケーションを動かすなら本物のMicrosoft Windowsを入手してインストールする必要があります。  
+VMwareでWindowsアプリケーションを動かすなら本物のMicrosoft Windowsを入手してインストールする必要があります。  
 対して wine は本物のMicrosoft Windowsを必要としません。
 NonromMSXwebは wineに似た部分があります。
 それは本物のシステムROMと本物のシステムファイルを必要としないと言うことです。
