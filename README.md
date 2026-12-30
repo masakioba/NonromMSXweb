@@ -12,6 +12,9 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 本物のMSX-DOS(MSX-DOS.SYS , COMMAND.COM)を動かすこともできます。  
 ただし内蔵のMSX-DOS 2互換環境のほうが便利です。
 
+## 説明聞くより見たほうが早い
+[MSX-BASIC ゲーム : Bomber 1 Shiki RIKKO(一式陸攻)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/rikko.bas)
+
 ## 機能
 - MSX-BASIC 互換 (Javascript。ROMではない)
 - MSX-BIOS 互換 (Javascript。ROMではない)
