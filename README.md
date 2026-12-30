@@ -22,7 +22,7 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 [MSX-BASIC ゲーム : SUPER 2D Grand Prix(スーパー2Dグランプリ)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/sp2dgp.bas)  
 時事ネタ。このゲームを作るために40年無駄にしたという設定のカーレースゲーム ....のつもり。マウス操作も可。  
 
-[MSX-BASIC ゲーム : Typing Shooter (キーボード・タイピングゲーム)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/reversi.bas)  
+[MSX-BASIC ゲーム : Typing Shooter (キーボード・タイピングゲーム)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/typingsh.bas)  
 左から右に進んで襲ってくるアルファベットを一番左の文字から順番に撃ち落とすタイピングゲームです。  
 一番左のアルファベットを打つと弾が出てアルファベットを撃ち落とせます。  
 弾が左の自分が乗っているロケットに衝突するとゲームオーバーです。  
