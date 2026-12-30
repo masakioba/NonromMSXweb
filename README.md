@@ -1,0 +1,78 @@
+# NonromMSXweb
+
+[NonromMSXweb : MSX互換環境をプレイする](https://masakioba.github.io/NonromMSXweb/)
+
+MSXをウェブで再現する実行環境です。  
+Javascriptでシステムを実装しています。  
+従来の方式のエミュレーターとは異なり新しい方式です。  
+オリジナルのMSXのシステムデータを吸い出す必要がありません。  
+MSX-BASIC互換インタプリタやMSX-DOS 2互換の開発環境を内蔵しています。  
+グラフィックを使うMSXソフトをMSX-BASIC互換、MSX-DOS 2互換の環境で動かせます。  
+ROMイメージ、ディスクイメージ、カセットテープイメージ、ディスクの代わりのZIPファイルを読めます。  
+本物のMSX-DOS(MSX-DOS.SYS , COMMAND.COM)を動かすこともできます。  
+ただし内蔵のMSX-DOS 2互換環境のほうが便利です。
+
+## 機能
+- MSX-BASIC 互換 (Javascript。ROMではない)
+- MSX-BIOS 互換 (Javascript。ROMではない)
+- MSX2 VDP V9938 互換 (Javascript)
+- R800 CPU 互換 (Javascript。エミュレーター)
+- MSX-DOS 2 システムコール互換 (Javascript。ROM及びMicrosoftのシステムファイルではない)
+- MSX-DOS システムコール互換 (Javascript。Microsoftのシステムファイルではない。ただし能力的にはMcrosoftのMSX-DOSを起動することも可能)
+- PSG音源 互換 (Javascript)
+- FM音源 互換 (Javascript)
+・ウェブのメニュー言語 (英語、スペイン語、日本語)
+・MSX用のフォント INTL(英語、スペイン語、フランス語、オランダ語、イタリア語), ブラジル語, ロシア語, 日本語
+
+## 対応するプログラム
+- MSX-BASIC xxxx.BAS (Javascript MSX-BASIC互換インタプリター)
+- MSX-BASIC USR関数 (Javascript R800エミュレーター)
+- MSX-BASIC bload "xxxx.bin",r (Javascript R800エミュレーター)
+- MSX-DOS2 xxxx.COM (Javascript 互換システムコール。例: MSX-C 1.2)
+- MSX-DOS xxxx.COM (Javascript 互換システムコール。例、ASM.COM "MSX Self Assembler Rev 1.4"  K.Nagai 1987)
+- CP/M xxxx.COM (例、BDS C、M80/L80、ZSM、Z80ASM)
+- MSX-DOS 1/2 xxxx.BAT (バッチファイル。Javascript MSX-DOS 2互換機能。)
+
+## 従来方式のエミュレーターとの違い
+従来のMSXエミュレーターとNonromMSXwebの違いは、
+VMware と wineのような違いです。  
+どちらもGNU/Linux上でMicrosfot Windowsのアプリケーションを動かすことができます。  
+しかし両者には決定的な違いがあります。  
+VMware はWindowsアプリケーションを動かすなら本物のMicrosoft Windowsを入手してインストールする必要があります。  
+対して wine は本物のMicrosoft Windowsを必要としません。
+NonromMSXwebは wineに似た部分があります。
+それは本物のシステムROMと本物のシステムファイルを必要としないと言うことです。
+
+## 実装部分
+
+- MSX-BASIC互換インタプリタをJavascriptで実装。
+- MSX-BIOS互換をJavascriptで実装。
+- MSXのVDP(現代のGPUに相当)をJavascriptで実装。
+- MSX-DOS 2システムコール互換をJavascriptで実装。
+- R800/Z80エミュレーターをJavascriptで実装。
+
+## Javascriptによるシステム実装で不要になる部分。
+
+- BIOS-ROM不要。
+- BASIC-ROM不要。
+- MSX-DOS 2-ROM不要。
+- MSX-DOSのシステムファイル(MSX-DOS.SYS , COMMAND.COM)不要。
+- MSX-DOS 2のシステムファイル(MSX-DOS2.SYS , COMMAND2.COM)不要。
+- システムとMSX-BASICの無駄なZ80エミュレート処理の大半が不要。
+
+## 旧来の方式と比べて有利な点。
+ 
+- 権利問題の回避。
+- 手軽。   
+- Z80コードを経由しない部分が増えて実行に無駄が少ない。
+- MSXの起動待ちが無い。ブート画面は出ません。
+- システムがJavascript側にあるためMSXのメモリ空間の空き容量が増えます。  
+他の環境ではメモリ不足で動かなかった大きなプログラムを動かせます。
+- システム側までJavascriptで実装しているので使い勝手が異なります。  
+- MSXの弱点部分までは真似せずにJavascriptの能力を活かせます。  
+
+## 旧来の方式と比べて不利な点。
+- MSXの再現度は従来のエミュレーターのほうが高い。  
+- 実績が少ない。
+
+しかし、今すぐ試せます。
