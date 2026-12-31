@@ -2,6 +2,8 @@
 
 [NonromMSXweb : MSX互換環境をプレイする](https://masakioba.github.io/NonromMSXweb/)
 
+## 世界初。新方式のMSX互換環境。
+
 MSXをウェブで再現する実行環境です。  
 MSXを知らない人やMSXに興味がない人でも低解像度ミニゲームに向いたBASICインタプリターとして楽しめます。  
 MSX-BASICやMSX-DOSの上のゲームやツールを手軽に動かせます。
