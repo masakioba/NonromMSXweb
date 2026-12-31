@@ -43,7 +43,7 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 [MSX-BASIC ゲーム : Mole (もぐら叩き)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/mole.bas)  
 マウス操作。  
 
-[MSX-BASIC ゲーム : Quoridor (コリドール。ボードゲーム](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/mole.bas)  
+[MSX-BASIC ゲーム : Quoridor (コリドール。ボードゲーム](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/quoridor.bas)  
 マウス操作も可。相手の陣地の一番奥に行けば勝ち。上下左右1マス進める。相手の侵入を邪魔するために板を置ける。板の数は20枚。1マスも重ならず物理的に置けるところに置ける。相手と正面で接した場合は板がなければ飛び越えられる。相手と正面で接して相手の後ろが板ならば相手の左右が空白の場合は1マス斜めに進める。
 
 [MSX-BASIC ゲーム : RIVERSI (オセロ)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/reversi.bas)  
