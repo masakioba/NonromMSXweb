@@ -477,6 +477,7 @@
           class="bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs rounded px-2 py-0 border border-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer leading-snug">
 
           <option value="" data-i18n="samplePlaceholder">BASICサンプル選択...</option>
+              <option value="sndtest.bas">turboR+Sound TEST</option>
               <option value="rikko.bas">Bomber 1 Shiki RIKKO</option>
               <option value="missile.bas">MISSILE DEFENSE</option>
               <option value="sp2dgp.bas">SUPER 2D Grand Prix</option>
@@ -2441,6 +2442,842 @@
 
         this.opllActiveVoices = new Array(9).fill(null);
 
+        // MSX turboR 8-bit PCM (&HA4 / &HA5 & CALL PCMPLAY/PCMREC)
+        this.pcmData = 0x80;
+        this.pcmCtrl = 0x00;
+        this.pcmCounterStartMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+        this.pcmCounterBaseCycles = 0;
+        this.pcmWrittenCount = 0;
+        this.pcmLastPlayed = null;
+        this.pcmPlayingUntilMs = 0;
+        this.pcmActiveSources = [];
+        this.pcmStreamRing = new Float32Array(32768);
+        this.pcmStreamWrite = 0;
+        this.pcmStreamRead = 0;
+        this.pcmStreamCount = 0;
+        this.pcmStreamLastSample = 0;
+        this.pcmStreamNode = null;
+        this.beepSound = 0;
+        this.beepVolume = 1;
+
+        // PSG 4-bit software PCM & PPI 1-bit key-click PCM counters
+        this.psgPcmWrittenCount = 0;
+        this.keyClickCount = 0;
+
+        // Konami SCC / SCC+ 5-channel wavetable sound chip (&H9800..&H98FF / &HB800..&HB8FF)
+        this.sccWave = new Int8Array(5 * 32);
+        this.sccFreq = new Uint16Array(5);
+        this.sccVol = new Uint8Array(5);
+        this.sccEnable = 0;
+        this.sccPhase = new Float64Array(5);
+        this.sccDeform = 0;
+        this.sccWriteCount = 0;
+        this.sccNode = null;
+
+        // MSX-AUDIO (Yamaha Y8950: 9-ch OPL1 FM + 256KB 4-bit ADPCM, &HC0/&HC1)
+        this.y8950Addr = 0;
+        this.y8950Regs = new Uint8Array(256);
+        this.y8950Ram = new Uint8Array(256 * 1024);
+        this.y8950RamPtr = 0;
+        this.y8950RamReadLatch = 0;
+        this.y8950RamSkipFirst = false;
+        this.y8950Status = 0x08; // BUF_RDY
+        this.y8950T1StartCycles = 0;
+        this.y8950T2StartCycles = 0;
+        this.y8950ActiveVoices = new Array(9).fill(null);
+        this.y8950AdpcmSources = [];
+        this.y8950LastAdpcm = null;
+
+        // MSX-MIDI (8251 UART &HE8/&HE9, Ctrl &HEA/&HEB, 8253 PIT &HEC-&HEF + Web MIDI / GM Synth)
+        this.midiRxFifo = [];
+        this.midiTxLog = [];
+        this.midiCmd = 0;
+        this.midiModeSet = false;
+        this.midiCtrlRegs = new Uint8Array(2);
+        this.midiPitCount = new Uint16Array(3);
+        this.midiPitMode = new Uint8Array(3);
+        this.midiPitLatchLo = [true, true, true];
+        this.midiRunningStatus = 0;
+        this.midiMsgBuf = [];
+        this.midiExpectedLen = 0;
+        this.midiInSysEx = false;
+        this.midiPrograms = new Uint8Array(16);
+        this.midiChannelVol = new Uint8Array(16).fill(100);
+        this.midiActiveNotes = new Map();
+        this.midiOutputs = [];
+        this.midiInitRequested = false;
+      }
+
+      /* --- Konami SCC / SCC+ 5-Channel Wavetable Engine --- */
+      sccWrite(addr, val, isSccPlus = false) {
+        const a = addr & 0xFF;
+        const v = val & 0xFF;
+        this.sccWriteCount++;
+        if (isSccPlus) {
+          if (a < 0xA0) {
+            this.sccWave[a] = (v << 24) >> 24;
+          } else if (a >= 0xA0 && a < 0xAA) {
+            const ch = (a - 0xA0) >> 1;
+            if ((a & 1) === 0) this.sccFreq[ch] = (this.sccFreq[ch] & 0x0F00) | v;
+            else this.sccFreq[ch] = (this.sccFreq[ch] & 0x00FF) | ((v & 0x0F) << 8);
+          } else if (a >= 0xAA && a < 0xAF) {
+            this.sccVol[a - 0xAA] = v & 0x0F;
+          } else if (a === 0xAF) {
+            this.sccEnable = v & 0x1F;
+          } else if (a >= 0xC0) {
+            this.sccDeform = v;
+          }
+        } else {
+          if (a < 0x80) {
+            const s = (v << 24) >> 24;
+            this.sccWave[a] = s;
+            // Standard SCC shares waveform RAM between Ch 4 (&H9860..&H987F) and Ch 5
+            if (a >= 0x60) this.sccWave[0x80 + (a - 0x60)] = s;
+          } else if (a >= 0x80 && a < 0x8A) {
+            const ch = (a - 0x80) >> 1;
+            if ((a & 1) === 0) this.sccFreq[ch] = (this.sccFreq[ch] & 0x0F00) | v;
+            else this.sccFreq[ch] = (this.sccFreq[ch] & 0x00FF) | ((v & 0x0F) << 8);
+          } else if (a >= 0x8A && a < 0x8F) {
+            this.sccVol[a - 0x8A] = v & 0x0F;
+          } else if (a === 0x8F) {
+            this.sccEnable = v & 0x1F;
+          } else if (a >= 0xE0) {
+            this.sccDeform = v;
+          }
+        }
+        if (this.sccEnable !== 0) this.ensureSccAudio();
+      }
+
+      sccRead(addr, isSccPlus = false) {
+        const a = addr & 0xFF;
+        if (isSccPlus) {
+          if (a < 0xA0) return this.sccWave[a] & 0xFF;
+        } else {
+          if (a < 0x80) return this.sccWave[a] & 0xFF;
+        }
+        return 0xFF;
+      }
+
+      ensureSccAudio() {
+        const ctx = this.ensureContext();
+        if (!ctx || ctx.state !== 'running' || this.sccNode) return;
+        if (typeof ctx.createScriptProcessor !== 'function') return;
+        try {
+          const node = ctx.createScriptProcessor(1024, 0, 1);
+          const gain = ctx.createGain();
+          gain.gain.value = 0.22;
+          const sr = ctx.sampleRate || 44100;
+          node.onaudioprocess = (ev) => {
+            const out = ev.outputBuffer.getChannelData(0);
+            const en = this.sccEnable;
+            if (en === 0) { out.fill(0); return; }
+            for (let i = 0; i < out.length; i++) {
+              let mix = 0;
+              for (let ch = 0; ch < 5; ch++) {
+                if ((en & (1 << ch)) === 0) continue;
+                const vol = this.sccVol[ch];
+                const per = this.sccFreq[ch];
+                if (vol === 0 || per < 9) continue;
+                const step = 3579545 / ((per + 1) * sr);
+                let ph = this.sccPhase[ch] + step;
+                if (ph >= 32) ph %= 32;
+                this.sccPhase[ch] = ph;
+                const sample = this.sccWave[ch * 32 + (ph | 0)] / 128;
+                mix += sample * (vol / 15);
+              }
+              out[i] = mix * 0.28;
+            }
+          };
+          node.connect(gain);
+          gain.connect(ctx.destination);
+          this.sccNode = { node, gain };
+        } catch (_) {}
+      }
+
+      stopScc() {
+        this.sccEnable = 0;
+        this.sccVol.fill(0);
+        if (this.sccNode) {
+          try { this.sccNode.node.disconnect(); this.sccNode.gain.disconnect(); } catch (_) {}
+          this.sccNode = null;
+        }
+      }
+
+      /* --- MSX-AUDIO (Yamaha Y8950: OPL1 FM + 256KB 4-bit ADPCM) --- */
+      outY8950Addr(val) {
+        this.y8950Addr = Math.floor(Number(val)) & 0xFF;
+      }
+
+      updateY8950Timers(cpuCycles = null) {
+        const r4 = this.y8950Regs[0x04];
+        const cycles = cpuCycles !== null ? cpuCycles : 0;
+        if ((r4 & 0x01) && (r4 & 0x40) === 0) {
+          // Timer 1: 80us per count (~286 Z80 cycles)
+          const t1Count = 256 - this.y8950Regs[0x02];
+          if (cycles - this.y8950T1StartCycles >= t1Count * 286) {
+            this.y8950Status |= 0xC0; // IRQ + T1
+          }
+        }
+        if ((r4 & 0x02) && (r4 & 0x20) === 0) {
+          // Timer 2: 320us per count (~1145 Z80 cycles)
+          const t2Count = 256 - this.y8950Regs[0x03];
+          if (cycles - this.y8950T2StartCycles >= t2Count * 1145) {
+            this.y8950Status |= 0xA0; // IRQ + T2
+          }
+        }
+      }
+
+      inY8950Status(cpuCycles = null) {
+        this.updateY8950Timers(cpuCycles);
+        return this.y8950Status & 0xFF;
+      }
+
+      inY8950Data() {
+        if (this.y8950Addr === 0x0F && (this.y8950Regs[0x07] & 0x20)) {
+          if (this.y8950RamSkipFirst) {
+            this.y8950RamSkipFirst = false;
+            return this.y8950RamReadLatch;
+          }
+          const b = this.y8950Ram[this.y8950RamPtr & 0x3FFFF];
+          this.y8950RamPtr = (this.y8950RamPtr + 1) & 0x3FFFF;
+          this.y8950RamReadLatch = b;
+          return b;
+        }
+        return this.y8950Regs[this.y8950Addr] & 0xFF;
+      }
+
+      decodeY8950Adpcm(startByte, stopByte) {
+        const len = Math.max(0, Math.min(256 * 1024, (stopByte - startByte + 1)));
+        const out = new Float32Array(len * 2);
+        const scaleTab = [57, 57, 57, 57, 77, 102, 128, 153];
+        let signal = 0;
+        let step = 127;
+        let o = 0;
+        for (let i = 0; i < len; i++) {
+          const byte = this.y8950Ram[(startByte + i) & 0x3FFFF];
+          for (let shift = 4; shift >= 0; shift -= 4) {
+            const nib = (byte >> shift) & 0x0F;
+            const mag = nib & 0x07;
+            const diff = ((2 * mag + 1) * step) >> 3;
+            signal += (nib & 0x08) ? -diff : diff;
+            if (signal > 32767) signal = 32767;
+            else if (signal < -32768) signal = -32768;
+            step = (step * scaleTab[mag]) >> 6;
+            if (step < 127) step = 127;
+            else if (step > 24576) step = 24576;
+            out[o++] = signal / 32768;
+          }
+        }
+        return out;
+      }
+
+      playY8950Adpcm(startByte, stopByte, deltaN, volByte = 255, repeat = false) {
+        const floats = this.decodeY8950Adpcm(startByte, stopByte);
+        const dn = Math.max(1, deltaN & 0xFFFF);
+        const rate = Math.max(2000, Math.min(50000, Math.round((50000 * dn) / 65536)));
+        const durationMs = (floats.length / rate) * 1000;
+        this.y8950LastAdpcm = { startByte, stopByte, sampleCount: floats.length, sampleRate: rate, durationMs, repeat };
+        this.y8950Status |= 0x10; // EOS flag available
+
+        const ctx = this.ensureContext();
+        if (ctx && floats.length > 0 && typeof ctx.createBuffer === 'function') {
+          const startAdpcm = () => {
+            if (ctx.state !== 'running') return;
+            try {
+              const targetRate = Math.max(rate, 8000);
+              let bufData = floats;
+              if (targetRate !== rate) {
+                const ratio = targetRate / rate;
+                const outLen = Math.max(1, Math.round(floats.length * ratio));
+                bufData = new Float32Array(outLen);
+                for (let i = 0; i < outLen; i++) {
+                  const p = i / ratio;
+                  const i0 = Math.min(floats.length - 1, Math.floor(p));
+                  const i1 = Math.min(floats.length - 1, i0 + 1);
+                  bufData[i] = floats[i0] + (floats[i1] - floats[i0]) * (p - i0);
+                }
+              }
+              const abuf = ctx.createBuffer(1, bufData.length, targetRate);
+              abuf.getChannelData(0).set(bufData);
+              const src = ctx.createBufferSource();
+              const gain = ctx.createGain();
+              src.buffer = abuf;
+              src.loop = !!repeat;
+              gain.gain.value = ((volByte & 0xFF) / 255) * 0.45;
+              src.connect(gain);
+              gain.connect(ctx.destination);
+              src.onended = () => {
+                this.y8950AdpcmSources = this.y8950AdpcmSources.filter((s) => s !== src);
+                try { gain.disconnect(); } catch (_) {}
+              };
+              this.y8950AdpcmSources.push(src);
+              src.start();
+            } catch (_) {}
+          };
+          if (ctx.state === 'running') startAdpcm();
+          else if (typeof ctx.resume === 'function') ctx.resume().then(startAdpcm).catch(() => {});
+        }
+        return this.y8950LastAdpcm;
+      }
+
+      releaseY8950Voice(ch) {
+        const v = this.y8950ActiveVoices[ch];
+        if (!v) return;
+        this.y8950ActiveVoices[ch] = null;
+        try {
+          const ctx = this.ctx;
+          const now = ctx ? ctx.currentTime : 0;
+          v.ampGain.gain.cancelScheduledValues(now);
+          v.ampGain.gain.setTargetAtTime(0.0001, now, 0.02);
+          v.carOsc.stop(now + 0.08);
+          v.modOsc.stop(now + 0.08);
+        } catch (_) {}
+      }
+
+      outY8950Data(val, cpuCycles = null) {
+        const reg = this.y8950Addr;
+        const v = Math.floor(Number(val)) & 0xFF;
+        const prev = this.y8950Regs[reg];
+        this.y8950Regs[reg] = v;
+
+        if (reg === 0x04) {
+          if (v & 0x80) {
+            this.y8950Status &= ~0xF0; // Reset IRQ/T1/T2/EOS flags
+          } else {
+            if ((v & 0x01) && !(prev & 0x01)) this.y8950T1StartCycles = cpuCycles || 0;
+            if ((v & 0x02) && !(prev & 0x02)) this.y8950T2StartCycles = cpuCycles || 0;
+          }
+          return;
+        }
+        if (reg === 0x07) {
+          // ADPCM Control 1
+          const startAddr = ((this.y8950Regs[0x09] | (this.y8950Regs[0x0A] << 8)) << 5) & 0x3FFFF;
+          const stopAddr = ((((this.y8950Regs[0x0B] | (this.y8950Regs[0x0C] << 8)) + 1) << 5) - 1) & 0x3FFFF;
+          if (v & 0x01) {
+            this.stopY8950Adpcm();
+            this.y8950RamPtr = startAddr;
+            this.y8950RamSkipFirst = true;
+          } else if ((v & 0x60) === 0x60 && !(v & 0x80)) {
+            // CPU -> ADPCM RAM write mode (REC=1, MEM_DATA=1, START=0)
+            this.y8950RamPtr = startAddr;
+          } else if ((v & 0x20) && !(v & 0xC0)) {
+            // CPU <- ADPCM RAM read mode
+            this.y8950RamPtr = startAddr;
+            this.y8950RamSkipFirst = true;
+          } else if ((v & 0xA0) === 0xA0) {
+            // START=1, MEM_DATA=1 -> Play ADPCM from RAM!
+            const deltaN = this.y8950Regs[0x10] | (this.y8950Regs[0x11] << 8);
+            const vol = this.y8950Regs[0x12] || 255;
+            this.playY8950Adpcm(startAddr, stopAddr, deltaN || 0x49BA, vol, (v & 0x10) !== 0);
+          }
+          return;
+        }
+        if (reg === 0x0F && (this.y8950Regs[0x07] & 0x60) === 0x60) {
+          this.y8950Ram[this.y8950RamPtr & 0x3FFFF] = v;
+          this.y8950RamPtr = (this.y8950RamPtr + 1) & 0x3FFFF;
+          this.y8950Status |= 0x08;
+          return;
+        }
+        if (reg === 0xBD && (v & 0x20)) {
+          const ctx = this.ensureContext();
+          if (ctx) {
+            const trig = (v & 0x1F) & ~(prev & 0x1F);
+            if (trig) this.triggerFMRhythm(ctx, trig, ctx.currentTime, 0.22);
+          }
+          return;
+        }
+        if (reg >= 0xB0 && reg <= 0xB8) {
+          const ch = reg - 0xB0;
+          const keyOn = (v & 0x20) !== 0;
+          const prevOn = (prev & 0x20) !== 0;
+          const fnum = this.y8950Regs[0xA0 + ch] | ((v & 0x03) << 8);
+          const block = (v >> 2) & 0x07;
+          const freq = Math.max(30, Math.min(12000, (fnum * 49716) / Math.pow(2, 20 - block)));
+          const ctx = this.ensureContext();
+          if (keyOn && !prevOn && ctx && ctx.state === 'running') {
+            this.releaseY8950Voice(ch);
+            const carOsc = ctx.createOscillator();
+            const modOsc = ctx.createOscillator();
+            const modGain = ctx.createGain();
+            const ampGain = ctx.createGain();
+            carOsc.type = 'sine'; modOsc.type = 'sine';
+            carOsc.frequency.setValueAtTime(freq, ctx.currentTime);
+            modOsc.frequency.setValueAtTime(freq * 2, ctx.currentTime);
+            modGain.gain.setValueAtTime(freq * 1.4, ctx.currentTime);
+            ampGain.gain.setValueAtTime(0.08, ctx.currentTime);
+            modOsc.connect(modGain); modGain.connect(carOsc.frequency);
+            carOsc.connect(ampGain); ampGain.connect(ctx.destination);
+            carOsc.start(); modOsc.start();
+            this.y8950ActiveVoices[ch] = { carOsc, modOsc, ampGain };
+          } else if (!keyOn && prevOn) {
+            this.releaseY8950Voice(ch);
+          }
+        }
+      }
+
+      stopY8950Adpcm() {
+        for (const s of this.y8950AdpcmSources) {
+          try { s.stop(); s.disconnect(); } catch (_) {}
+        }
+        this.y8950AdpcmSources = [];
+      }
+
+      stopY8950() {
+        this.stopY8950Adpcm();
+        for (let ch = 0; ch < 9; ch++) this.releaseY8950Voice(ch);
+      }
+
+      /* --- MSX-MIDI (8251 UART &HE8-&HE9 + 8253 PIT &HEC-&HEF + Web MIDI / GM Synth) --- */
+      initWebMidi(interactive = false) {
+        if (this.midiInitRequested && !interactive) return;
+        this.midiInitRequested = true;
+        if (typeof navigator === 'undefined' || typeof navigator.requestMIDIAccess !== 'function') return;
+        const attachAccess = () => {
+          navigator.requestMIDIAccess({ sysex: false }).then((access) => {
+            const refresh = () => {
+              this.midiOutputs = Array.from(access.outputs.values());
+              for (const inp of access.inputs.values()) {
+                inp.onmidimessage = (ev) => {
+                  if (!ev || !ev.data) return;
+                  for (let i = 0; i < ev.data.length; i++) {
+                    if (this.midiRxFifo.length < 4096) this.midiRxFifo.push(ev.data[i] & 0xFF);
+                  }
+                };
+              }
+            };
+            refresh();
+            access.onstatechange = refresh;
+          }).catch(() => {});
+        };
+        if (interactive) {
+          attachAccess();
+          return;
+        }
+        // Silent check: only attach Web MIDI if already granted; never trigger an unexpected permission popup
+        if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+          navigator.permissions.query({ name: 'midi' }).then((status) => {
+            if (status && status.state === 'granted') attachAccess();
+          }).catch(() => {});
+        }
+      }
+
+      outMidiCmd(val) {
+        const v = val & 0xFF;
+        if (!this.midiModeSet) {
+          this.midiModeSet = true;
+        } else {
+          this.midiCmd = v;
+          if (v & 0x40) { // Internal Reset
+            this.midiModeSet = false;
+            this.midiRunningStatus = 0;
+            this.midiMsgBuf = [];
+            this.midiExpectedLen = 0;
+            this.midiInSysEx = false;
+          }
+        }
+      }
+
+      inMidiStatus() {
+        // 8251 Status: bit0=TxRDY(1), bit1=RxRDY, bit2=TxEMPTY(1)
+        return 0x05 | (this.midiRxFifo.length > 0 ? 0x02 : 0x00);
+      }
+
+      inMidiData() {
+        return this.midiRxFifo.length > 0 ? (this.midiRxFifo.shift() & 0xFF) : 0x00;
+      }
+
+      outMidiCtrl(port, val) {
+        this.midiCtrlRegs[(port - 0xEA) & 1] = val & 0xFF;
+      }
+
+      inMidiCtrl(port) {
+        return this.midiCtrlRegs[(port - 0xEA) & 1] & 0xFF;
+      }
+
+      outMidiPit(reg, val) {
+        const r = reg & 3;
+        const v = val & 0xFF;
+        if (r === 3) {
+          const ch = (v >> 6) & 3;
+          if (ch < 3) {
+            this.midiPitMode[ch] = v & 0x3F;
+            this.midiPitLatchLo[ch] = true;
+          }
+        } else {
+          if (this.midiPitLatchLo[r]) {
+            this.midiPitCount[r] = (this.midiPitCount[r] & 0xFF00) | v;
+            this.midiPitLatchLo[r] = false;
+          } else {
+            this.midiPitCount[r] = (this.midiPitCount[r] & 0x00FF) | (v << 8);
+            this.midiPitLatchLo[r] = true;
+          }
+        }
+      }
+
+      inMidiPit(reg) {
+        const r = reg & 3;
+        if (r >= 3) return 0;
+        const c = this.midiPitCount[r];
+        if (this.midiPitLatchLo[r]) {
+          this.midiPitLatchLo[r] = false;
+          return c & 0xFF;
+        }
+        this.midiPitLatchLo[r] = true;
+        return (c >> 8) & 0xFF;
+      }
+
+      outMidiData(val) {
+        const b = Math.floor(Number(val)) & 0xFF;
+        this.initWebMidi();
+        if (this.midiTxLog.length >= 256) this.midiTxLog.shift();
+        this.midiTxLog.push(b);
+
+        if (b >= 0xF8) {
+          this.dispatchMidiMessage([b]);
+          return;
+        }
+        if (b === 0xF0) {
+          this.midiInSysEx = true;
+          this.midiMsgBuf = [b];
+          return;
+        }
+        if (b === 0xF7) {
+          if (this.midiInSysEx) {
+            this.midiMsgBuf.push(b);
+            this.dispatchMidiMessage(this.midiMsgBuf.slice());
+            this.midiMsgBuf = [];
+            this.midiInSysEx = false;
+          }
+          return;
+        }
+        if (this.midiInSysEx) {
+          if ((b & 0x80) === 0) { this.midiMsgBuf.push(b); return; }
+          this.midiInSysEx = false;
+          this.midiMsgBuf = [];
+        }
+        if (b & 0x80) {
+          this.midiRunningStatus = b < 0xF0 ? b : 0;
+          const hi = b & 0xF0;
+          if (hi === 0xC0 || hi === 0xD0 || b === 0xF1 || b === 0xF3) this.midiExpectedLen = 2;
+          else if (b === 0xF6) { this.dispatchMidiMessage([b]); this.midiExpectedLen = 0; return; }
+          else this.midiExpectedLen = 3;
+          this.midiMsgBuf = [b];
+        } else if (this.midiMsgBuf.length > 0 || this.midiRunningStatus) {
+          if (this.midiMsgBuf.length === 0) this.midiMsgBuf = [this.midiRunningStatus];
+          this.midiMsgBuf.push(b);
+          if (this.midiMsgBuf.length >= this.midiExpectedLen) {
+            this.dispatchMidiMessage(this.midiMsgBuf.slice());
+            this.midiMsgBuf = [];
+          }
+        }
+      }
+
+      dispatchMidiMessage(bytes) {
+        if (!bytes || !bytes.length) return;
+        this.midiLastMessage = bytes;
+        // Forward to connected Web MIDI hardware outputs if present
+        if (this.midiOutputs && this.midiOutputs.length > 0) {
+          for (const out of this.midiOutputs) {
+            try { out.send(bytes); } catch (_) {}
+          }
+        }
+        // Built-in Web Audio polyphonic GM synth fallback
+        const status = bytes[0];
+        const cmd = status & 0xF0;
+        const ch = status & 0x0F;
+        if (cmd === 0xC0 && bytes.length >= 2) {
+          this.midiPrograms[ch] = bytes[1] & 0x7F;
+          return;
+        }
+        if (cmd === 0xB0 && bytes.length >= 3) {
+          const cc = bytes[1] & 0x7F;
+          const val = bytes[2] & 0x7F;
+          if (cc === 7) this.midiChannelVol[ch] = val;
+          else if (cc === 120 || cc === 123) this.stopMidiChannel(ch);
+          return;
+        }
+        if ((cmd === 0x80 || (cmd === 0x90 && (bytes[2] & 0x7F) === 0)) && bytes.length >= 2) {
+          this.stopMidiNote(ch, bytes[1] & 0x7F);
+          return;
+        }
+        if (cmd === 0x90 && bytes.length >= 3) {
+          const note = bytes[1] & 0x7F;
+          const vel = bytes[2] & 0x7F;
+          this.startMidiNote(ch, note, vel);
+        }
+      }
+
+      startMidiNote(ch, note, vel) {
+        this.stopMidiNote(ch, note);
+        const ctx = this.ensureContext();
+        if (!ctx || ctx.state !== 'running') return;
+        const vol = (vel / 127) * (this.midiChannelVol[ch] / 127) * 0.16;
+        if (ch === 9) {
+          // GM Percussion (Channel 10)
+          const mask = (note <= 36) ? 0x10 : (note <= 40 ? 0x08 : (note <= 46 ? 0x01 : (note <= 50 ? 0x04 : 0x02)));
+          this.triggerFMRhythm(ctx, mask, ctx.currentTime, Math.max(0.05, vol * 1.4));
+          return;
+        }
+        const freq = 440 * Math.pow(2, (note - 69) / 12);
+        const presetIdx = this.midiPrograms[ch] % (typeof FM_PRESETS !== 'undefined' ? FM_PRESETS.length : 16);
+        const p = (typeof FM_PRESETS !== 'undefined' && FM_PRESETS[presetIdx]) || { cType: 'triangle', mType: 'sine', ratio: 2, modIndex: 0.8 };
+        try {
+          const car = ctx.createOscillator();
+          const mod = ctx.createOscillator();
+          const modGain = ctx.createGain();
+          const amp = ctx.createGain();
+          car.type = p.cType || 'triangle';
+          mod.type = p.mType || 'sine';
+          car.frequency.setValueAtTime(freq, ctx.currentTime);
+          mod.frequency.setValueAtTime(freq * (p.ratio || 2), ctx.currentTime);
+          modGain.gain.setValueAtTime(freq * (p.modIndex || 0.8), ctx.currentTime);
+          amp.gain.setValueAtTime(0.0001, ctx.currentTime);
+          amp.gain.linearRampToValueAtTime(Math.max(0.001, vol), ctx.currentTime + 0.01);
+          mod.connect(modGain); modGain.connect(car.frequency);
+          car.connect(amp); amp.connect(ctx.destination);
+          car.start(); mod.start();
+          this.midiActiveNotes.set(`${ch}:${note}`, { car, mod, amp });
+        } catch (_) {}
+      }
+
+      stopMidiNote(ch, note) {
+        const key = `${ch}:${note}`;
+        const v = this.midiActiveNotes.get(key);
+        if (!v) return;
+        this.midiActiveNotes.delete(key);
+        try {
+          const now = this.ctx ? this.ctx.currentTime : 0;
+          v.amp.gain.cancelScheduledValues(now);
+          v.amp.gain.setTargetAtTime(0.0001, now, 0.02);
+          v.car.stop(now + 0.08);
+          v.mod.stop(now + 0.08);
+        } catch (_) {}
+      }
+
+      stopMidiChannel(ch) {
+        for (const key of Array.from(this.midiActiveNotes.keys())) {
+          if (key.startsWith(`${ch}:`)) {
+            const [, n] = key.split(':');
+            this.stopMidiNote(ch, parseInt(n, 10));
+          }
+        }
+      }
+
+      stopMidi() {
+        for (const key of Array.from(this.midiActiveNotes.keys())) {
+          const [c, n] = key.split(':');
+          this.stopMidiNote(parseInt(c, 10), parseInt(n, 10));
+        }
+      }
+
+      /* --- PPI Key-Click / 1-bit Software PCM (&HAA bit 7) --- */
+      outKeyClick(bit7) {
+        this.keyClickCount++;
+        const sample = bit7 ? 0.35 : -0.35;
+        const ring = this.pcmStreamRing;
+        const mask = ring.length - 1;
+        for (let k = 0; k < 2; k++) {
+          ring[this.pcmStreamWrite] = sample;
+          this.pcmStreamWrite = (this.pcmStreamWrite + 1) & mask;
+          if (this.pcmStreamCount < ring.length) this.pcmStreamCount++;
+          else this.pcmStreamRead = (this.pcmStreamRead + 1) & mask;
+        }
+        this.ensurePcmStream();
+      }
+
+      getPcmRateFromCode(code) {
+        const n = Number(code);
+        if (!isFinite(n) || n <= 0) return 15750;
+        if (n >= 1000) return Math.min(48000, Math.max(2000, n));
+        const rates = [15750, 7875, 5250, 3937.5];
+        return rates[Math.floor(n) & 3] || 15750;
+      }
+
+      ensurePcmStream() {
+        const ctx = this.ensureContext();
+        if (!ctx || ctx.state !== 'running' || this.pcmStreamNode) return;
+        if (typeof ctx.createScriptProcessor !== 'function') return;
+        try {
+          const node = ctx.createScriptProcessor(1024, 0, 1);
+          const gain = ctx.createGain();
+          gain.gain.value = 0.35;
+          node.onaudioprocess = (ev) => {
+            const out = ev.outputBuffer.getChannelData(0);
+            const ring = this.pcmStreamRing;
+            const mask = ring.length - 1;
+            const muted = (this.pcmCtrl & 0x08) !== 0;
+            for (let i = 0; i < out.length; i++) {
+              if (this.pcmStreamCount > 0) {
+                this.pcmStreamLastSample = ring[this.pcmStreamRead];
+                this.pcmStreamRead = (this.pcmStreamRead + 1) & mask;
+                this.pcmStreamCount--;
+              } else {
+                // Smooth DC decay when no new port writes arrive
+                this.pcmStreamLastSample *= 0.992;
+              }
+              out[i] = muted ? 0 : this.pcmStreamLastSample;
+            }
+          };
+          node.connect(gain);
+          gain.connect(ctx.destination);
+          this.pcmStreamNode = { node, gain };
+        } catch (_) {}
+      }
+
+      outPcmData(val) {
+        const v = Math.floor(Number(val)) & 0xFF;
+        this.pcmData = v;
+        this.pcmWrittenCount++;
+        if ((this.pcmCtrl & 0x08) !== 0) return; // MUTE
+        const sample = (v - 128) / 128;
+        const ring = this.pcmStreamRing;
+        const mask = ring.length - 1;
+        // Repeat sample ~3x for 15.75kHz -> ~44.1/48kHz WebAudio rate
+        for (let k = 0; k < 3; k++) {
+          ring[this.pcmStreamWrite] = sample;
+          this.pcmStreamWrite = (this.pcmStreamWrite + 1) & mask;
+          if (this.pcmStreamCount < ring.length) this.pcmStreamCount++;
+          else this.pcmStreamRead = (this.pcmStreamRead + 1) & mask;
+        }
+        this.ensurePcmStream();
+      }
+
+      inPcmData() {
+        return this.pcmData & 0xFF;
+      }
+
+      outPcmCtrl(val, cpuCycles = null) {
+        const v = Math.floor(Number(val)) & 0xFF;
+        this.pcmCtrl = v;
+        if (v & 0x10) {
+          this.pcmCounterStartMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+          if (cpuCycles !== null && cpuCycles !== undefined) this.pcmCounterBaseCycles = cpuCycles;
+        }
+      }
+
+      inPcmCtrl(cpuCycles = null, cpuHz = 7159090) {
+        const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+        let ticks = Math.floor(Math.max(0, nowMs - this.pcmCounterStartMs) * 15.75);
+        if (cpuCycles !== null && cpuCycles !== undefined) {
+          const cycDelta = Math.max(0, cpuCycles - this.pcmCounterBaseCycles);
+          if (cycDelta > 0) {
+            ticks = Math.floor((cycDelta * 15750) / cpuHz);
+          }
+        }
+        const muteBit = (this.pcmCtrl & 0x08) ? 0x02 : 0x00;
+        const compBit = this.pcmData >= 0x80 ? 0x01 : 0x00;
+        return ((ticks & 0x03) << 4) | muteBit | compBit;
+      }
+
+      stopPcm() {
+        for (const src of this.pcmActiveSources) {
+          try { src.stop(); src.disconnect(); } catch (_) {}
+        }
+        this.pcmActiveSources = [];
+        this.pcmStreamWrite = 0;
+        this.pcmStreamRead = 0;
+        this.pcmStreamCount = 0;
+        this.pcmStreamLastSample = 0;
+        this.pcmPlayingUntilMs = 0;
+        if (this.pcmStreamNode) {
+          try { this.pcmStreamNode.node.disconnect(); this.pcmStreamNode.gain.disconnect(); } catch (_) {}
+          this.pcmStreamNode = null;
+        }
+      }
+
+      playPcmBuffer(rawBytes, sampleRate = 15750) {
+        if (!rawBytes || rawBytes.length === 0) return { sampleCount: 0, sampleRate, durationMs: 0 };
+        let samples = rawBytes instanceof Uint8Array ? rawBytes : Uint8Array.from(rawBytes);
+        let rate = Number(sampleRate) || 15750;
+        let floats = null;
+
+        // Auto-detect RIFF/WAVE header if present
+        if (samples.length >= 44 && samples[0] === 0x52 && samples[1] === 0x49 && samples[2] === 0x46 && samples[3] === 0x46 &&
+            samples[8] === 0x57 && samples[9] === 0x41 && samples[10] === 0x56 && samples[11] === 0x45) {
+          let channels = 1, bitsPerSample = 8, dataOff = 44, dataLen = samples.length - 44;
+          let off = 12;
+          while (off + 8 <= samples.length) {
+            const id = String.fromCharCode(samples[off], samples[off + 1], samples[off + 2], samples[off + 3]);
+            const sz = samples[off + 4] | (samples[off + 5] << 8) | (samples[off + 6] << 16) | (samples[off + 7] << 24);
+            if (id === 'fmt ' && off + 24 <= samples.length) {
+              channels = samples[off + 10] | (samples[off + 11] << 8);
+              rate = (samples[off + 12] | (samples[off + 13] << 8) | (samples[off + 14] << 16) | (samples[off + 15] << 24)) >>> 0;
+              bitsPerSample = samples[off + 22] | (samples[off + 23] << 8);
+            } else if (id === 'data') {
+              dataOff = off + 8;
+              dataLen = Math.min(sz, samples.length - dataOff);
+              break;
+            }
+            off += 8 + sz + (sz & 1);
+          }
+          if (bitsPerSample === 16) {
+            const frameBytes = Math.max(2, channels * 2);
+            const count = Math.floor(dataLen / frameBytes);
+            floats = new Float32Array(count);
+            for (let i = 0; i < count; i++) {
+              const p = dataOff + i * frameBytes;
+              let s16 = samples[p] | (samples[p + 1] << 8);
+              if (s16 >= 32768) s16 -= 65536;
+              floats[i] = s16 / 32768;
+            }
+          } else {
+            const stride = Math.max(1, channels);
+            const count = Math.floor(dataLen / stride);
+            floats = new Float32Array(count);
+            for (let i = 0; i < count; i++) floats[i] = (samples[dataOff + i * stride] - 128) / 128;
+          }
+        } else {
+          floats = new Float32Array(samples.length);
+          for (let i = 0; i < samples.length; i++) floats[i] = ((samples[i] & 0xFF) - 128) / 128;
+        }
+
+        const safeRate = Math.max(2000, Math.min(48000, Math.round(rate)));
+        const durationMs = (floats.length / safeRate) * 1000;
+        const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+        this.pcmPlayingUntilMs = nowMs + durationMs;
+        this.pcmData = samples[samples.length - 1] & 0xFF;
+        this.pcmLastPlayed = { sampleCount: floats.length, sampleRate: safeRate, durationMs };
+
+        const ctx = this.ensureContext();
+        if (ctx && floats.length > 0 && typeof ctx.createBuffer === 'function') {
+          const startPlay = () => {
+            if (ctx.state !== 'running') return;
+            try {
+              // Resample to ctx.sampleRate if safeRate is below WebAudio minimum (some browsers require >= 8000Hz)
+              const targetRate = Math.max(safeRate, 8000);
+              let outBufData = floats;
+              if (targetRate !== safeRate) {
+                const ratio = targetRate / safeRate;
+                const outLen = Math.max(1, Math.round(floats.length * ratio));
+                outBufData = new Float32Array(outLen);
+                for (let i = 0; i < outLen; i++) {
+                  const pos = i / ratio;
+                  const i0 = Math.min(floats.length - 1, Math.floor(pos));
+                  const i1 = Math.min(floats.length - 1, i0 + 1);
+                  const frac = pos - i0;
+                  outBufData[i] = floats[i0] * (1 - frac) + floats[i1] * frac;
+                }
+              }
+              const abuf = ctx.createBuffer(1, outBufData.length, targetRate);
+              abuf.getChannelData(0).set(outBufData);
+              const src = ctx.createBufferSource();
+              const gain = ctx.createGain();
+              src.buffer = abuf;
+              gain.gain.value = (this.pcmCtrl & 0x08) ? 0 : 0.45;
+              src.connect(gain);
+              gain.connect(ctx.destination);
+              src.onended = () => {
+                this.pcmActiveSources = this.pcmActiveSources.filter((s) => s !== src);
+                try { gain.disconnect(); } catch (_) {}
+              };
+              this.pcmActiveSources.push(src);
+              src.start();
+            } catch (_) {}
+          };
+          if (ctx.state === 'running') startPlay();
+          else if (typeof ctx.resume === 'function') ctx.resume().then(startPlay).catch(() => {});
+        }
+        return this.pcmLastPlayed;
       }
 
 
@@ -3090,6 +3927,14 @@
 
         this.stopPsgRealtime();
 
+        this.stopPcm();
+
+        this.stopScc();
+
+        this.stopY8950();
+
+        this.stopMidi();
+
         this.psgRegs[7] = 0xBF;
 
         this.psgRegs[8] = 0; this.psgRegs[9] = 0; this.psgRegs[10] = 0;
@@ -3439,6 +4284,40 @@
         // Registers 14 & 15 are I/O ports (joystick/keyboard), no audio update needed
 
         if (r >= 14) return;
+
+        // PSG 4-bit Software PCM (DC-DAC mode: tone+noise disabled or period<=1 while writing R#8..R#10)
+        if (r >= 8 && r <= 10 && (v & 0x10) === 0) {
+          const ch = r - 8;
+          const mixer = this.psgRegs[7];
+          const toneOff = ((mixer >> ch) & 1) === 1;
+          const noiseOff = ((mixer >> (ch + 3)) & 1) === 1;
+          const period = this.psgRegs[ch * 2] | ((this.psgRegs[ch * 2 + 1] & 0x0F) << 8);
+          if (noiseOff && (toneOff || period <= 1)) {
+            this.psgPcmWrittenCount++;
+            // Mix active DAC channels using AY-3-8910 logarithmic DAC levels centered at 0
+            let dcSum = 0;
+            let dcChans = 0;
+            for (let k = 0; k < 3; k++) {
+              const tOff = ((mixer >> k) & 1) === 1;
+              const nOff = ((mixer >> (k + 3)) & 1) === 1;
+              const per = this.psgRegs[k * 2] | ((this.psgRegs[k * 2 + 1] & 0x0F) << 8);
+              if (nOff && (tOff || per <= 1) && (this.psgRegs[8 + k] & 0x10) === 0) {
+                dcSum += this.psgVolTable[this.psgRegs[8 + k] & 0x0F];
+                dcChans++;
+              }
+            }
+            const dacSample = dcChans > 0 ? ((dcSum / dcChans) * 2 - 1) * 0.7 : 0;
+            const ring = this.pcmStreamRing;
+            const mask = ring.length - 1;
+            for (let rep = 0; rep < 3; rep++) {
+              ring[this.pcmStreamWrite] = dacSample;
+              this.pcmStreamWrite = (this.pcmStreamWrite + 1) & mask;
+              if (this.pcmStreamCount < ring.length) this.pcmStreamCount++;
+              else this.pcmStreamRead = (this.pcmStreamRead + 1) & mask;
+            }
+            this.ensurePcmStream();
+          }
+        }
 
 
 
@@ -4463,6 +5342,18 @@
 
         this.vScroll = 0;
 
+        this.hScrollCoarse = 0;
+
+        this.hScrollFine = 0;
+
+        this.hScrollMask8 = false;
+
+        this.hScrollTwoPage = false;
+
+        this.yjkMode = (this.screenMode >= 10 && this.screenMode <= 12);
+
+        this.yaeMode = (this.screenMode === 10 || this.screenMode === 11);
+
         this.gfxDirty = true;
 
       }
@@ -4471,7 +5362,7 @@
 
       isBitmapMode() {
 
-        return this.screenMode >= 2 && this.screenMode <= 8;
+        return (this.screenMode >= 2 && this.screenMode <= 8) || (this.screenMode >= 10 && this.screenMode <= 12);
 
       }
 
@@ -4479,7 +5370,7 @@
 
       getMaxColor() {
 
-        if (this.screenMode === 8) return 255;
+        if (this.screenMode >= 8) return 255;
 
         if (this.screenMode === 6) return 3;
 
@@ -4529,6 +5420,30 @@
 
         }
 
+        if (this.screenMode >= 10) {
+
+          const v = Math.floor(Number(c)) & 0xFF;
+
+          if ((this.screenMode === 10 || this.screenMode === 11) && (v & 0x08)) {
+
+            return this.palette[(v >> 4) & 15].rgb;
+
+          }
+
+          if (this.screenMode === 10 && v <= 15) {
+
+            return this.palette[v & 15].rgb;
+
+          }
+
+          const y5 = (this.screenMode === 12) ? ((v >> 3) & 31) : (((v >> 4) & 15) << 1);
+
+          const gray = Math.round((y5 * 255) / 31);
+
+          return [gray, gray, gray];
+
+        }
+
         const idx = Math.floor(Number(c)) & 15;
 
         return this.palette[idx].rgb;
@@ -4539,7 +5454,7 @@
 
       getColorHex(c) {
 
-        if (this.screenMode === 8) {
+        if (this.screenMode === 8 || this.screenMode >= 10) {
 
           const [r, g, b] = this.getColorRGB(c);
 
@@ -4776,17 +5691,40 @@
 
         const gh = this.gfxHeight;
 
-        const isSc8 = this.screenMode === 8;
+        const isSc8 = this.screenMode === 8 && !this.yjkMode;
+
+        const isYjk = this.yjkMode || (this.screenMode >= 10 && this.screenMode <= 12);
+
+        const isYae = this.yaeMode || (this.screenMode === 10 || this.screenMode === 11);
 
         const bgFallback = this.bgColor === 0 ? 1 : (this.bgColor & 15);
 
         const pal = this.palette;
 
+        const borderRgb = this.getColorRGB(this.borderColor);
+
         const scroll = (this.screenMode >= 5) ? (this.vScroll & 0xFF) : 0;
 
         const pageLines = Math.floor(buf.length / gw);
 
+        const hScale = (gw === 512) ? 2 : 1;
 
+        const hScroll = (this.screenMode >= 5) ? (((this.hScrollCoarse & 0x3F) * 8 - (this.hScrollFine & 0x07)) * hScale) : 0;
+
+        const twoPage = (this.screenMode >= 5) && this.hScrollTwoPage && this.pages.length >= 2;
+
+        const pageA = twoPage ? (this.pages[this.displayPage & ~1] || buf) : buf;
+
+        const pageB = twoPage ? (this.pages[Math.min(this.pages.length - 1, (this.displayPage & ~1) + 1)] || buf) : buf;
+
+        const totalW = twoPage ? (gw * 2) : gw;
+
+        const maskCols = (this.screenMode >= 5 && this.hScrollMask8) ? (8 * hScale) : 0;
+
+        const readPix = (srcRow, sx) => {
+          const wx = ((sx % totalW) + totalW) % totalW;
+          return (twoPage && wx >= gw) ? pageB[srcRow + (wx - gw)] : pageA[srcRow + wx];
+        };
 
         const blend512 = this.crtBlend512 && (this.screenMode === 6 || this.screenMode === 7) && gw === 512;
 
@@ -4798,17 +5736,97 @@
 
           const dstRow = (y * gw) << 2;
 
-          if (blend512) {
+          if (isYjk) {
 
             for (let x = 0; x < gw; x++) {
 
-              const cM = pal[buf[srcRow + x] & 15].rgb;
+              const o = dstRow + (x << 2);
 
-              const cL = x > 0 ? pal[buf[srcRow + x - 1] & 15].rgb : cM;
+              if (x < maskCols) {
 
-              const cR = x + 1 < gw ? pal[buf[srcRow + x + 1] & 15].rgb : cM;
+                data[o] = borderRgb[0]; data[o + 1] = borderRgb[1]; data[o + 2] = borderRgb[2]; data[o + 3] = 255;
+
+                continue;
+
+              }
+
+              const sx = hScroll ? (((x + hScroll) % totalW + totalW) % totalW) : x;
+
+              const bx = sx & ~3;
+
+              const srcBuf = (twoPage && bx >= gw) ? pageB : pageA;
+
+              const localBx = (twoPage && bx >= gw) ? (bx - gw) : bx;
+
+              const base = srcRow + localBx;
+
+              const p0 = srcBuf[base];
+
+              const p1 = srcBuf[base + 1];
+
+              const p2 = srcBuf[base + 2];
+
+              const p3 = srcBuf[base + 3];
+
+              const c = srcBuf[base + (sx & 3)];
+
+              if (isYae && (c & 0x08)) {
+
+                const rgb = pal[(c >> 4) & 15].rgb;
+
+                data[o] = rgb[0]; data[o + 1] = rgb[1]; data[o + 2] = rgb[2]; data[o + 3] = 255;
+
+              } else {
+
+                const kRaw = (p0 & 7) | ((p1 & 7) << 3);
+
+                const jRaw = (p2 & 7) | ((p3 & 7) << 3);
+
+                const K = kRaw >= 32 ? (kRaw - 64) : kRaw;
+
+                const J = jRaw >= 32 ? (jRaw - 64) : jRaw;
+
+                const Y = isYae ? (((c >> 4) & 15) << 1) : ((c >> 3) & 31);
+
+                let r5 = Y + J; if (r5 < 0) r5 = 0; else if (r5 > 31) r5 = 31;
+
+                let g5 = Y + K; if (g5 < 0) g5 = 0; else if (g5 > 31) g5 = 31;
+
+                let b5 = (5 * Y - 2 * J - K) >> 2; if (b5 < 0) b5 = 0; else if (b5 > 31) b5 = 31;
+
+                data[o]     = (r5 * 255 + 15) / 31 | 0;
+
+                data[o + 1] = (g5 * 255 + 15) / 31 | 0;
+
+                data[o + 2] = (b5 * 255 + 15) / 31 | 0;
+
+                data[o + 3] = 255;
+
+              }
+
+            }
+
+          } else if (blend512) {
+
+            for (let x = 0; x < gw; x++) {
 
               const o = dstRow + (x << 2);
+
+              if (x < maskCols) {
+
+                data[o] = borderRgb[0]; data[o + 1] = borderRgb[1]; data[o + 2] = borderRgb[2]; data[o + 3] = 255;
+
+                continue;
+
+              }
+
+              const sx = hScroll ? (x + hScroll) : x;
+
+              const cM = pal[(hScroll || twoPage ? readPix(srcRow, sx) : buf[srcRow + x]) & 15].rgb;
+
+              const cL = x > 0 ? pal[(hScroll || twoPage ? readPix(srcRow, sx - 1) : buf[srcRow + x - 1]) & 15].rgb : cM;
+
+              const cR = x + 1 < gw ? pal[(hScroll || twoPage ? readPix(srcRow, sx + 1) : buf[srcRow + x + 1]) & 15].rgb : cM;
 
               data[o]     = (cL[0] + (cM[0] << 1) + cR[0] + 2) >> 2;
 
@@ -4824,7 +5842,17 @@
 
             for (let x = 0; x < gw; x++) {
 
-              const c = buf[srcRow + x];
+              const o = dstRow + (x << 2);
+
+              if (x < maskCols) {
+
+                data[o] = borderRgb[0]; data[o + 1] = borderRgb[1]; data[o + 2] = borderRgb[2]; data[o + 3] = 255;
+
+                continue;
+
+              }
+
+              const c = (hScroll || twoPage) ? readPix(srcRow, x + hScroll) : buf[srcRow + x];
 
               let r, g, b;
 
@@ -4846,8 +5874,6 @@
 
               }
 
-              const o = dstRow + (x << 2);
-
               data[o] = r;
 
               data[o + 1] = g;
@@ -4866,6 +5892,28 @@
 
       }
 
+      setScroll(x = null, y = null, mask8 = null, twoPage = null) {
+        if (x !== null && x !== undefined) {
+          const ix = ((Math.floor(Number(x)) % 512) + 512) % 512;
+          this.hScrollCoarse = ((ix + 7) >> 3) & 0x3F;
+          this.hScrollFine = (8 - (ix & 7)) & 0x07;
+        }
+        if (y !== null && y !== undefined) {
+          this.vScroll = Math.floor(Number(y)) & 0xFF;
+        }
+        if (mask8 !== null && mask8 !== undefined) {
+          this.hScrollMask8 = Math.floor(Number(mask8)) !== 0;
+        }
+        if (twoPage !== null && twoPage !== undefined) {
+          this.hScrollTwoPage = Math.floor(Number(twoPage)) !== 0;
+        }
+        this.gfxDirty = true;
+        this.spritesDirty = true;
+        if (this.isBitmapMode()) {
+          this.flushGfx();
+        }
+      }
+
 
 
       /* --- Screen Mode & Width --- */
@@ -4874,9 +5922,13 @@
 
         const m = Math.floor(Number(mode));
 
-        if (isNaN(m) || m < 0 || m > 8) throw new Error('Illegal function call');
+        if (isNaN(m) || m < 0 || m > 12 || m === 9) throw new Error('Illegal function call');
 
         this.screenMode = m;
+
+        this.yjkMode = (m >= 10 && m <= 12);
+
+        this.yaeMode = (m === 10 || m === 11);
 
         if (spriteSize !== null && spriteSize !== undefined) {
 
@@ -4984,6 +6036,36 @@
 
             this.modeBadgeEl.textContent = 'SCREEN 8 (256×212 256色)';
 
+          } else if (m === 10) {
+
+            this.initGfxPages(256, 212, 2);
+
+            this.yjkMode = true;
+
+            this.yaeMode = true;
+
+            this.modeBadgeEl.textContent = 'SCREEN 10 (256×212 YJK+YAE)';
+
+          } else if (m === 11) {
+
+            this.initGfxPages(256, 212, 2);
+
+            this.yjkMode = true;
+
+            this.yaeMode = true;
+
+            this.modeBadgeEl.textContent = 'SCREEN 11 (256×212 YJK+YAE)';
+
+          } else if (m === 12) {
+
+            this.initGfxPages(256, 212, 2);
+
+            this.yjkMode = true;
+
+            this.yaeMode = false;
+
+            this.modeBadgeEl.textContent = 'SCREEN 12 (256×212 YJK 19268色)';
+
           }
 
           this.clearGraphics();
@@ -5080,6 +6162,19 @@
 
 
 
+      setDisplayHeight(lines) {
+        const h = lines === 192 ? 192 : 212;
+        if (this.screenMode < 5 || this.gfxHeight === h) return;
+        this.gfxHeight = h;
+        this.canvas.height = h;
+        this.spriteCanvas.height = h;
+        this.ctx.imageSmoothingEnabled = false;
+        this.spriteCtx.imageSmoothingEnabled = false;
+        this.gfxImageData = this.ctx.createImageData(this.gfxWidth, h);
+        this.gfxDirty = true;
+        this.spritesDirty = true;
+      }
+
       setSpriteLineColors(plane, dataStr) {
 
         const p = Math.floor(Number(plane));
@@ -5100,6 +6195,19 @@
 
         this.renderSprites();
 
+      }
+
+      setSpriteUniformColor(plane, color) {
+        const p = Math.floor(Number(plane));
+        if (isNaN(p) || p < 0 || p > 31) throw new Error('Illegal function call');
+        const c = Math.floor(Number(color)) & 0xFF;
+        this.sprites[p].color = c & 0x0F;
+        if (this.screenMode >= 4) {
+          const arr = new Uint8Array(16);
+          arr.fill(c);
+          this.spriteLineColors[p] = arr;
+        }
+        this.renderSprites();
       }
 
 
@@ -5220,7 +6328,7 @@
 
             if (colIdx === 0) continue;
 
-            ctx.fillStyle = this.getColorHex(colIdx);
+            ctx.fillStyle = (this.screenMode >= 10) ? this.palette[colIdx & 15].hex : this.getColorHex(colIdx);
 
             if (isCC) ctx.globalCompositeOperation = 'lighter';
 
@@ -5263,6 +6371,12 @@
         }
 
         ctx.globalCompositeOperation = 'source-over';
+
+        if (this.screenMode >= 5 && this.hScrollMask8) {
+
+          ctx.clearRect(0, 0, 8, h);
+
+        }
 
       }
 
@@ -6002,7 +7116,7 @@
 
           }
 
-        } else if (this.screenMode === 8) {
+        } else if (this.screenMode >= 8) {
 
           const page = (a >> 16) & 1;
 
@@ -6100,7 +7214,7 @@
 
           }
 
-        } else if (this.screenMode === 8) {
+        } else if (this.screenMode >= 8) {
 
           const page = (a >> 16) & 1;
 
@@ -6905,6 +8019,26 @@
               buf[idx] = this.applyLogOp(buf[idx], c, logOp);
 
             }
+
+          }
+
+        } else if (this.screenMode === 10) {
+
+          const idx = iy * this.gfxWidth + ix;
+
+          if (c <= 15) {
+
+            // SCREEN 10 palette mode: write YAE=1 + 4-bit palette index while preserving lower 3 J/K bits
+
+            const prev = buf[idx];
+
+            const mapped = ((c & 0x0F) << 4) | 0x08 | (prev & 0x07);
+
+            buf[idx] = this.applyLogOp(prev, mapped, logOp);
+
+          } else {
+
+            buf[idx] = this.applyLogOp(buf[idx], c, logOp);
 
           }
 
@@ -8666,7 +9800,13 @@
 
           }
 
-          case 'VPEEK': return this.interp.display.vpeek(num(0));
+          case 'VPEEK': {
+            const addr = num(0);
+            const disp = this.interp.display;
+            return (disp.screenMode >= 5 && typeof disp.vpeekEx === 'function')
+              ? disp.vpeekEx(addr)
+              : disp.vpeek(addr);
+          }
 
           case 'PEEK': return this.interp.peekRam(num(0));
 
@@ -8684,7 +9824,7 @@
 
               if (r === 8) return cpu.readVdpStatus(0) & 0xFF;
 
-              if (r >= 9 && r <= 24) return cpu.vdpRegs[r - 1] & 0xFF;
+              if (r >= 9 && r <= 28) return cpu.vdpRegs[r - 1] & 0xFF;
 
               if (r < 0 && r >= -9) return cpu.readVdpStatus(-r) & 0xFF;
 
@@ -8700,7 +9840,28 @@
 
             const n = Math.floor(num(0));
 
-            const table = { 0:0, 5:6144, 6:8192, 7:0, 8:6912, 9:14336, 25:0, 28:0x7600, 29:0x7800 };
+            if (this.interp.vdpBaseOverrides && this.interp.vdpBaseOverrides.has(n)) {
+
+              return this.interp.vdpBaseOverrides.get(n);
+
+            }
+
+            const is80 = this.interp.display && this.interp.display.cols > 40;
+
+            const table = {
+              0: 0x0000, 1: is80 ? 0x0800 : 0x0000, 2: is80 ? 0x1000 : 0x0800,
+              5: 0x1800, 6: 0x2000, 7: 0x0000, 8: 0x1B00, 9: 0x3800,
+              10: 0x1800, 11: 0x2000, 12: 0x0000, 13: 0x1B00, 14: 0x3800,
+              15: 0x0800, 17: 0x0000, 18: 0x1B00, 19: 0x3800,
+              20: 0x1800, 21: 0x2000, 22: 0x0000, 23: 0x1E00, 24: 0x3800,
+              25: 0x0000, 28: 0x7600, 29: 0x7800,
+              30: 0x0000, 33: 0x7600, 34: 0x7800,
+              35: 0x0000, 38: 0xFA00, 39: 0xF000,
+              40: 0x0000, 43: 0xFA00, 44: 0xF000,
+              45: 0x0000, 48: 0xFA00, 49: 0xF000,
+              50: 0x0000, 53: 0xFA00, 54: 0xF000,
+              55: 0x0000, 58: 0xFA00, 59: 0xF000
+            };
 
             return table[n] !== undefined ? table[n] : 0;
 
@@ -11981,10 +13142,33 @@
         if (upper.startsWith('PUTKANJI') && !/^[=(]/.test(s.slice(8).trim())) return { kw: 'PUTKANJI', rest: s.slice(8).trim() };
         if (upper.startsWith('COLOR SPRITE$')) return { kw: 'COLORSPRITE', rest: s.slice(13).trim() };
         if (upper.startsWith('COLORSPRITE$')) return { kw: 'COLORSPRITE', rest: s.slice(12).trim() };
+        if (upper.startsWith('COLOR SPRITE(') || upper.startsWith('COLOR SPRITE (')) {
+          return { kw: 'COLORSPRITESINGLE', rest: s.slice(s.indexOf('(')).trim() };
+        }
+        if (upper.startsWith('COLORSPRITE(')) return { kw: 'COLORSPRITESINGLE', rest: s.slice(11).trim() };
+        if (/^VDP\s*\(.+?\)\s*=/.test(upper)) return { kw: 'VDPSET', rest: s };
+        if (/^BASE\s*\(.+?\)\s*=/.test(upper)) return { kw: 'BASESET', rest: s };
+        if (upper.startsWith('GET DATE')) return { kw: 'GETDATE', rest: s.slice(8).trim() };
+        if (upper.startsWith('GETDATE') && !/^[=(]/.test(s.slice(7).trim())) return { kw: 'GETDATE', rest: s.slice(7).trim() };
+        if (upper.startsWith('SET DATE')) return { kw: 'SETDATE', rest: s.slice(8).trim() };
+        if (upper.startsWith('SETDATE') && !/^[=(]/.test(s.slice(7).trim())) return { kw: 'SETDATE', rest: s.slice(7).trim() };
+        if (upper.startsWith('GET TIME')) return { kw: 'GETTIME', rest: s.slice(8).trim() };
+        if (upper.startsWith('GETTIME') && !/^[=(]/.test(s.slice(7).trim())) return { kw: 'GETTIME', rest: s.slice(7).trim() };
+        if (upper.startsWith('SET TIME')) return { kw: 'SETTIME', rest: s.slice(8).trim() };
+        if (upper.startsWith('SETTIME') && !/^[=(]/.test(s.slice(7).trim())) return { kw: 'SETTIME', rest: s.slice(7).trim() };
+        if (upper.startsWith('SET BEEP')) return { kw: 'SETBEEP', rest: s.slice(8).trim() };
+        if (upper.startsWith('SETBEEP') && !/^[=(]/.test(s.slice(7).trim())) return { kw: 'SETBEEP', rest: s.slice(7).trim() };
+        if (upper.startsWith('SET TITLE')) return { kw: 'SETTITLE', rest: s.slice(9).trim() };
+        if (upper.startsWith('SET PROMPT')) return { kw: 'SETPROMPT', rest: s.slice(10).trim() };
+        if (upper.startsWith('SET PASSWORD')) return { kw: 'SETPASSWORD', rest: s.slice(12).trim() };
+        if (upper.startsWith('SET SCREEN')) return { kw: 'SETSCREEN', rest: s.slice(10).trim() };
+        if (upper.startsWith('SET VIDEO')) return { kw: 'SETVIDEO', rest: s.slice(9).trim() };
         if (upper.startsWith('SET PAGE')) return { kw: 'SETPAGE', rest: s.slice(8).trim() };
         if (upper.startsWith('SETPAGE') && !/^[=(]/.test(s.slice(7).trim())) return { kw: 'SETPAGE', rest: s.slice(7).trim() };
         if (upper.startsWith('SET ADJUST')) return { kw: 'SETADJUST', rest: s.slice(10).trim() };
         if (upper.startsWith('SETADJUST') && !/^[=(]/.test(s.slice(9).trim())) return { kw: 'SETADJUST', rest: s.slice(9).trim() };
+        if (upper.startsWith('SET SCROLL')) return { kw: 'SETSCROLL', rest: s.slice(10).trim() };
+        if (upper.startsWith('SETSCROLL') && !/^[=(]/.test(s.slice(9).trim())) return { kw: 'SETSCROLL', rest: s.slice(9).trim() };
         if (s.startsWith('_') && /^_[A-Za-z][A-Za-z0-9_]*/.test(s)) return { kw: 'CALL', rest: s.slice(1).trim() };
         if (upper.startsWith('ON ERROR')) return { kw: 'ONERROR', rest: s.slice(8).trim() };
         if (upper.startsWith('ONERROR') && /^GOTO/i.test(s.slice(7).trim())) return { kw: 'ONERROR', rest: s.slice(7).trim() };
@@ -12610,6 +13794,34 @@
 
             this.display.setScreen(mode, sprSize);
 
+            if (args[2] && args[2].trim() !== '' && this.cpu && this.cpu.memory) {
+
+              this.cpu.memory[0xF3DB] = Math.floor(Number(this.evalExpr(args[2]))) ? 1 : 0; // CLIKSW
+
+            }
+
+            if (this.cpu) {
+
+              const m = this.display.screenMode;
+
+              this.cpu.memory[0xFCAF] = m & 0xFF;
+
+              const r25 = (m === 10 || m === 11) ? 0x18 : (m === 12 ? 0x08 : 0x00);
+
+              this.cpu.vdpRegs[25] = r25;
+
+              this.cpu.vdpRegs[26] = 0;
+
+              this.cpu.vdpRegs[27] = 0;
+
+              this.cpu.memory[0xFFFA] = r25;
+
+              this.cpu.memory[0xFFFB] = 0;
+
+              this.cpu.memory[0xFFFC] = 0;
+
+            }
+
             return null;
 
           }
@@ -12821,6 +14033,50 @@
 
           }
 
+          case 'SETSCROLL': {
+
+            const args = this.splitTopLevel(rest, ',');
+
+            const sx = args[0] && args[0].trim() !== '' ? this.evalExpr(args[0]) : null;
+
+            const sy = args[1] && args[1].trim() !== '' ? this.evalExpr(args[1]) : null;
+
+            const msk = args[2] && args[2].trim() !== '' ? this.evalExpr(args[2]) : null;
+
+            const sp2 = args[3] && args[3].trim() !== '' ? this.evalExpr(args[3]) : null;
+
+            this.display.setScroll(sx, sy, msk, sp2);
+
+            if (this.cpu) {
+
+              this.cpu.vdpRegs[23] = this.display.vScroll & 0xFF;
+
+              this.cpu.memory[0xFFF6] = this.cpu.vdpRegs[23];
+
+              const r25 = (this.cpu.vdpRegs[25] & ~0x03)
+
+                | (this.display.hScrollTwoPage ? 0x01 : 0)
+
+                | (this.display.hScrollMask8 ? 0x02 : 0);
+
+              this.cpu.vdpRegs[25] = r25;
+
+              this.cpu.vdpRegs[26] = this.display.hScrollCoarse & 0x3F;
+
+              this.cpu.vdpRegs[27] = this.display.hScrollFine & 0x07;
+
+              this.cpu.memory[0xFFFA] = r25;
+
+              this.cpu.memory[0xFFFB] = this.cpu.vdpRegs[26];
+
+              this.cpu.memory[0xFFFC] = this.cpu.vdpRegs[27];
+
+            }
+
+            return null;
+
+          }
+
 
 
           case 'VPOKE': {
@@ -12829,7 +14085,19 @@
 
             if (args.length !== 2) throw new Error('Syntax error');
 
-            this.display.vpoke(this.evalExpr(args[0]), this.evalExpr(args[1]));
+            const addr = this.evalExpr(args[0]);
+
+            const val = this.evalExpr(args[1]);
+
+            if (this.display.screenMode >= 5 && typeof this.display.vpokeEx === 'function') {
+
+              this.display.vpokeEx(addr, val, this.running);
+
+            } else {
+
+              this.display.vpoke(addr, val);
+
+            }
 
             return null;
 
@@ -12875,6 +14143,161 @@
 
             return null;
 
+          }
+
+          case 'COLORSPRITESINGLE': {
+            const m = rest.match(/^\((.+?)\)\s*=(.+)$/i);
+            if (!m) throw new Error('Syntax error');
+            this.display.setSpriteUniformColor(this.evalExpr(m[1]), this.evalExpr(m[2]));
+            return null;
+          }
+
+          case 'VDPSET': {
+            const m = rest.match(/^VDP\s*\((.+?)\)\s*=(.+)$/i);
+            if (!m) throw new Error('Syntax error');
+            const regArg = Math.floor(Number(this.evalExpr(m[1])));
+            const val = Math.floor(Number(this.evalExpr(m[2]))) & 0xFF;
+            if (isNaN(regArg) || regArg < 0 || regArg === 8 || regArg === 25 || regArg > 28) {
+              throw new Error('Illegal function call');
+            }
+            const hwReg = regArg <= 7 ? regArg : (regArg - 1);
+            if (this.cpu && typeof this.cpu.writeVdpRegister === 'function') {
+              this.cpu.writeVdpRegister(hwReg, val, true);
+              if (this.display && this.display.isBitmapMode()) this.display.flushGfx();
+            }
+            return null;
+          }
+
+          case 'BASESET': {
+            const m = rest.match(/^BASE\s*\((.+?)\)\s*=(.+)$/i);
+            if (!m) throw new Error('Syntax error');
+            const n = Math.floor(Number(this.evalExpr(m[1])));
+            const val = Math.floor(Number(this.evalExpr(m[2]))) & 0xFFFF;
+            if (!this.vdpBaseOverrides) this.vdpBaseOverrides = new Map();
+            this.vdpBaseOverrides.set(n, val);
+            return null;
+          }
+
+          case 'GETDATE': {
+            const now = (this.cpu && typeof this.cpu.getRtcNow === 'function') ? this.cpu.getRtcNow() : new Date();
+            const vars = this.splitTopLevel(rest, ',').map((s) => s.trim()).filter(Boolean);
+            if (vars.length === 1 && this.isStringVar(this.normalizeVarName(vars[0]))) {
+              const yy = String(now.getFullYear() % 100).padStart(2, '0');
+              const mm = String(now.getMonth() + 1).padStart(2, '0');
+              const dd = String(now.getDate()).padStart(2, '0');
+              this.assignLhs(vars[0], `${yy}/${mm}/${dd}`);
+            } else {
+              if (vars[0]) this.assignLhs(vars[0], now.getFullYear());
+              if (vars[1]) this.assignLhs(vars[1], now.getMonth() + 1);
+              if (vars[2]) this.assignLhs(vars[2], now.getDate());
+              if (vars[3]) this.assignLhs(vars[3], now.getDay());
+            }
+            return null;
+          }
+
+          case 'SETDATE': {
+            const args = this.splitTopLevel(rest, ',');
+            if (args.length === 1) {
+              const s = String(this.evalExpr(args[0])).trim();
+              const dm = s.match(/^(\d{2,4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+              if (!dm) throw new Error('Illegal function call');
+              if (this.cpu && !this.cpu.setRtcDate(parseInt(dm[1], 10), parseInt(dm[2], 10), parseInt(dm[3], 10))) {
+                throw new Error('Illegal function call');
+              }
+            } else if (args.length >= 3) {
+              const y = this.evalExpr(args[0]);
+              const mo = this.evalExpr(args[1]);
+              const d = this.evalExpr(args[2]);
+              if (this.cpu && !this.cpu.setRtcDate(y, mo, d)) throw new Error('Illegal function call');
+            } else {
+              throw new Error('Syntax error');
+            }
+            return null;
+          }
+
+          case 'GETTIME': {
+            const now = (this.cpu && typeof this.cpu.getRtcNow === 'function') ? this.cpu.getRtcNow() : new Date();
+            const vars = this.splitTopLevel(rest, ',').map((s) => s.trim()).filter(Boolean);
+            if (vars.length === 1 && this.isStringVar(this.normalizeVarName(vars[0]))) {
+              const hh = String(now.getHours()).padStart(2, '0');
+              const mm = String(now.getMinutes()).padStart(2, '0');
+              const ss = String(now.getSeconds()).padStart(2, '0');
+              this.assignLhs(vars[0], `${hh}:${mm}:${ss}`);
+            } else {
+              if (vars[0]) this.assignLhs(vars[0], now.getHours());
+              if (vars[1]) this.assignLhs(vars[1], now.getMinutes());
+              if (vars[2]) this.assignLhs(vars[2], now.getSeconds());
+            }
+            return null;
+          }
+
+          case 'SETTIME': {
+            const args = this.splitTopLevel(rest, ',');
+            if (args.length === 1) {
+              const s = String(this.evalExpr(args[0])).trim();
+              const tm = s.match(/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/);
+              if (!tm) throw new Error('Illegal function call');
+              if (this.cpu && !this.cpu.setRtcTime(parseInt(tm[1], 10), parseInt(tm[2], 10), tm[3] ? parseInt(tm[3], 10) : 0)) {
+                throw new Error('Illegal function call');
+              }
+            } else if (args.length >= 2) {
+              const h = this.evalExpr(args[0]);
+              const mi = this.evalExpr(args[1]);
+              const sc = args[2] && args[2].trim() !== '' ? this.evalExpr(args[2]) : 0;
+              if (this.cpu && !this.cpu.setRtcTime(h, mi, sc)) throw new Error('Illegal function call');
+            } else {
+              throw new Error('Syntax error');
+            }
+            return null;
+          }
+
+          case 'SETBEEP': {
+            const args = rest.trim() ? this.splitTopLevel(rest, ',') : [];
+            if (args[0] && args[0].trim() !== '') {
+              this.audio.beepSound = Math.max(1, Math.min(4, Math.floor(Number(this.evalExpr(args[0])))));
+            }
+            if (args[1] && args[1].trim() !== '') {
+              this.audio.beepVolume = Math.max(1, Math.min(4, Math.floor(Number(this.evalExpr(args[1])))));
+            }
+            if (this.cpu && typeof this.cpu.writeRtcReg === 'function') {
+              this.cpu.writeRtcReg(0x17, ((this.audio.beepSound & 3) << 2) | (this.audio.beepVolume & 3));
+            }
+            return null;
+          }
+
+          case 'SETTITLE': {
+            const args = rest.trim() ? this.splitTopLevel(rest, ',') : [];
+            if (args[0] && args[0].trim() !== '') this.msxTitle = String(this.evalExpr(args[0]));
+            return null;
+          }
+
+          case 'SETPROMPT': {
+            if (rest.trim()) this.msxPrompt = String(this.evalExpr(rest));
+            return null;
+          }
+
+          case 'SETPASSWORD': {
+            if (rest.trim()) this.msxPassword = String(this.evalExpr(rest));
+            return null;
+          }
+
+          case 'SETSCREEN': {
+            if (this.cpu && typeof this.cpu.writeRtcReg === 'function') {
+              this.cpu.writeRtcReg(0x14, this.display.screenMode & 0x0F);
+              this.cpu.writeRtcReg(0x15, this.display.fgColor & 0x0F);
+              this.cpu.writeRtcReg(0x16, this.display.bgColor & 0x0F);
+            }
+            return null;
+          }
+
+          case 'SETVIDEO': {
+            const args = rest.trim() ? this.splitTopLevel(rest, ',') : [];
+            const modeVal = args[0] && args[0].trim() !== '' ? Math.floor(Number(this.evalExpr(args[0]))) : 0;
+            if (this.cpu && typeof this.cpu.writeVdpRegister === 'function') {
+              const r9 = (this.cpu.vdpRegs[9] & ~0x0C) | ((modeVal & 0x03) << 2);
+              this.cpu.writeVdpRegister(9, r9, true);
+            }
+            return null;
           }
 
 
@@ -12973,7 +14396,7 @@
 
           case 'COPY':
 
-            this.execCopy(rest);
+            await this.execCopy(rest);
 
             return null;
 
@@ -13935,9 +15358,21 @@
 
               if (r >= 0 && r <= 7) this.cpu.writeVdpRegister(r, v, true);
 
-              else if (r >= 9 && r <= 24) this.cpu.writeVdpRegister(r - 1, v, true);
+              else if (r >= 9 && r <= 28 && r !== 25) this.cpu.writeVdpRegister(r - 1, v, true);
+
+              if (this.display && this.display.isBitmapMode()) this.display.flushGfx();
 
             }
+
+            return;
+
+          }
+
+          if (m[1].toUpperCase() === 'BASE' && indices.length === 1) {
+
+            if (!this.vdpBaseOverrides) this.vdpBaseOverrides = new Map();
+
+            this.vdpBaseOverrides.set(indices[0], Math.floor(Number(val)) & 0xFFFF);
 
             return;
 
@@ -14343,7 +15778,7 @@
 
 
 
-      execCopy(rest) {
+      async execCopy(rest) {
 
         const m = rest.match(/^(.+?)\bTO\b(.+)$/i);
 
@@ -14353,8 +15788,147 @@
 
         const right = m[2].trim();
 
+        const isCoord = (s) => /^STEP\s*\(/i.test(s) || s.startsWith('(');
+        const isFileSpec = (s) => s.startsWith('"') || s.endsWith('$');
+        const parseArrName = (s) => {
+          const am = s.match(/^([A-Za-z][A-Za-z0-9_]*[%!#$]?)(?:\s*\(.*\))?$/);
+          return am ? this.normalizeVarName(am[1]) : null;
+        };
 
+        // 1. File -> File: COPY "src" TO "dst"
+        if (isFileSpec(left) && isFileSpec(right)) {
+          const srcName = String(this.evalExpr(left)).trim().toUpperCase();
+          const dstName = String(this.evalExpr(right)).trim().toUpperCase();
+          const found = await this.findBasicFileBytes(srcName, this.currentDrive, false);
+          if (!found || !found.bytes) throw new Error('File not found');
+          const spec = this.resolveBasicFileSpec(dstName, this.currentDrive);
+          if (!spec.name || spec.isWildcard) throw new Error('Bad file name');
+          if (spec.drive !== 'C') throw new Error('Write protected');
+          const vfs = this.getVfs();
+          if (vfs) await vfs.putFileInDir('C', spec.dir, spec.name, found.bytes);
+          return;
+        }
 
+        // 2. Screen -> Array or File: COPY (x1,y1)-(x2,y2)[,sp] TO arr | "file"
+        if (isCoord(left) && !isCoord(right)) {
+          const p1 = this.parseCoordPair(left);
+          if (!p1.rest.startsWith('-')) throw new Error('Syntax error');
+          const p2 = this.parseCoordPair(p1.rest.slice(1));
+          let srcPage = this.display.activePage;
+          if (p2.rest.startsWith(',')) {
+            const spStr = p2.rest.slice(1).trim();
+            if (spStr) srcPage = Number(this.evalExpr(spStr));
+          }
+          const x1 = Math.max(0, Math.min(this.display.gfxWidth - 1, Math.round(Math.min(p1.x, p2.x))));
+          const x2 = Math.max(0, Math.min(this.display.gfxWidth - 1, Math.round(Math.max(p1.x, p2.x))));
+          const y1 = Math.max(0, Math.min(this.display.gfxHeight - 1, Math.round(Math.min(p1.y, p2.y))));
+          const y2 = Math.max(0, Math.min(this.display.gfxHeight - 1, Math.round(Math.max(p1.y, p2.y))));
+          const w = x2 - x1 + 1;
+          const h = y2 - y1 + 1;
+          const sBuf = this.display.pages[Math.max(0, Math.min(this.display.pages.length - 1, Math.floor(srcPage)))];
+          if (!sBuf) throw new Error('Illegal function call');
+          const pixels = new Uint8Array(w * h);
+          for (let ry = 0; ry < h; ry++) {
+            for (let rx = 0; rx < w; rx++) {
+              pixels[ry * w + rx] = sBuf[(y1 + ry) * this.display.gfxWidth + (x1 + rx)];
+            }
+          }
+          if (isFileSpec(right)) {
+            const dstName = String(this.evalExpr(right)).trim().toUpperCase();
+            const spec = this.resolveBasicFileSpec(dstName, this.currentDrive);
+            if (!spec.name || spec.isWildcard) throw new Error('Bad file name');
+            if (spec.drive !== 'C') throw new Error('Write protected');
+            const out = new Uint8Array(4 + pixels.length);
+            out[0] = w & 0xFF; out[1] = (w >> 8) & 0xFF;
+            out[2] = h & 0xFF; out[3] = (h >> 8) & 0xFF;
+            out.set(pixels, 4);
+            const vfs = this.getVfs();
+            if (vfs) await vfs.putFileInDir('C', spec.dir, spec.name, out);
+            return;
+          }
+          const arrName = parseArrName(right);
+          if (!arrName) throw new Error('Syntax error');
+          const arrObj = this.arrays.get(arrName);
+          if (!arrObj || !arrObj.data) throw new Error('Subscript out of range');
+          if (arrObj.data.length < 2 + pixels.length) {
+            // Pack 2 bytes per 16-bit integer slot if needed (MSX2 integer array layout)
+            const neededWords = 2 + Math.ceil(pixels.length / 2);
+            if (arrObj.data.length < neededWords) throw new Error('Subscript out of range');
+            arrObj.data[0] = w;
+            arrObj.data[1] = h;
+            for (let i = 0; i < pixels.length; i += 2) {
+              const lo = pixels[i];
+              const hi = (i + 1 < pixels.length) ? pixels[i + 1] : 0;
+              arrObj.data[2 + (i >> 1)] = (hi << 8) | lo;
+            }
+            arrObj._copyPacked = true;
+          } else {
+            arrObj.data[0] = w;
+            arrObj.data[1] = h;
+            for (let i = 0; i < pixels.length; i++) arrObj.data[2 + i] = pixels[i];
+            arrObj._copyPacked = false;
+          }
+          return;
+        }
+
+        // 3. Array or File -> Screen: COPY arr | "file" TO (dx,dy)[,dp][,logOp]
+        if (!isCoord(left) && isCoord(right)) {
+          const dp = this.parseCoordPair(right);
+          let dstPage = this.display.activePage;
+          let logOp = 'PSET';
+          if (dp.rest.startsWith(',')) {
+            const opts = this.splitTopLevel(dp.rest.slice(1), ',');
+            if (opts[0] && opts[0].trim() !== '') dstPage = Number(this.evalExpr(opts[0]));
+            if (opts[1] && opts[1].trim() !== '') logOp = opts[1].trim().toUpperCase();
+          }
+          let w = 0, h = 0, pixels = null;
+          if (isFileSpec(left)) {
+            const srcName = String(this.evalExpr(left)).trim().toUpperCase();
+            const found = await this.findBasicFileBytes(srcName, this.currentDrive, false);
+            if (!found || !found.bytes || found.bytes.length < 4) throw new Error('File not found');
+            w = found.bytes[0] | (found.bytes[1] << 8);
+            h = found.bytes[2] | (found.bytes[3] << 8);
+            pixels = found.bytes.subarray(4);
+          } else {
+            const arrName = parseArrName(left);
+            if (!arrName) throw new Error('Syntax error');
+            const arrObj = this.arrays.get(arrName);
+            if (!arrObj || !arrObj.data || arrObj.data.length < 2) throw new Error('Subscript out of range');
+            w = Math.max(0, Math.floor(Number(arrObj.data[0])));
+            h = Math.max(0, Math.floor(Number(arrObj.data[1])));
+            pixels = new Uint8Array(w * h);
+            if (arrObj._copyPacked) {
+              for (let i = 0; i < w * h; i += 2) {
+                const word = Math.floor(Number(arrObj.data[2 + (i >> 1)] || 0)) & 0xFFFF;
+                pixels[i] = word & 0xFF;
+                if (i + 1 < w * h) pixels[i + 1] = (word >> 8) & 0xFF;
+              }
+            } else {
+              for (let i = 0; i < w * h; i++) pixels[i] = Math.floor(Number(arrObj.data[2 + i] || 0)) & 0xFF;
+            }
+          }
+          const dBuf = this.display.pages[Math.max(0, Math.min(this.display.pages.length - 1, Math.floor(dstPage)))];
+          if (!dBuf) throw new Error('Illegal function call');
+          const dx0 = Math.round(dp.x);
+          const dy0 = Math.round(dp.y);
+          for (let ry = 0; ry < h; ry++) {
+            const ty = dy0 + ry;
+            if (ty < 0 || ty >= this.display.gfxHeight) continue;
+            for (let rx = 0; rx < w; rx++) {
+              const tx = dx0 + rx;
+              if (tx < 0 || tx >= this.display.gfxWidth) continue;
+              const dIdx = ty * this.display.gfxWidth + tx;
+              dBuf[dIdx] = this.display.applyLogOp(dBuf[dIdx], pixels[ry * w + rx] || 0, logOp);
+            }
+          }
+          if (Math.floor(dstPage) === this.display.displayPage) {
+            this.display.gfxDirty = true;
+            this.display.flushGfx();
+          }
+          return;
+        }
+
+        // 4. Screen -> Screen (standard MSX2 COPY)
         const p1 = this.parseCoordPair(left);
 
         if (!p1.rest.startsWith('-')) throw new Error('Syntax error');
@@ -14806,6 +16380,85 @@
 
             break;
 
+          case 'CHGCPU': {
+            if (args.length >= 1 && args[0].trim()) {
+              const mode = Math.floor(Number(this.evalExpr(args[0]))) & 0x03;
+              if (this.cpu) {
+                this.cpu.cpuMode = mode;
+                if (this.cpu.s1990Regs) {
+                  this.cpu.s1990Regs[6] = (this.cpu.s1990Regs[6] & 0x9F) | (mode === 0 ? 0x20 : (mode === 2 ? 0x40 : 0x00));
+                }
+                if (typeof this.cpu.onCpuModeChange === 'function') this.cpu.onCpuModeChange(mode);
+              }
+            }
+            break;
+          }
+
+          case 'PAUSE': {
+            await new Promise((r) => setTimeout(r, 16));
+            break;
+          }
+
+          case 'PCMPLAY': {
+            await this.execPcmPlay(args);
+            break;
+          }
+
+          case 'PCMREC': {
+            this.execPcmRec(args);
+            break;
+          }
+
+          case 'SCC': {
+            // Convenience BASIC CALL SCC(ch, period, vol [, waveStr$])
+            const ch = args[0] && args[0].trim() ? Math.max(0, Math.min(4, Math.floor(Number(this.evalExpr(args[0]))))) : 0;
+            const per = args[1] && args[1].trim() ? (Math.floor(Number(this.evalExpr(args[1]))) & 0x0FFF) : 256;
+            const vol = args[2] && args[2].trim() ? (Math.floor(Number(this.evalExpr(args[2]))) & 0x0F) : 12;
+            if (args[3] && args[3].trim()) {
+              const wStr = String(this.evalExpr(args[3]));
+              for (let i = 0; i < 32; i++) {
+                this.audio.sccWrite(ch * 32 + i, i < wStr.length ? (wStr.charCodeAt(i) & 0xFF) : 0, true);
+              }
+            } else {
+              // Default sine wave if waveform is all zeros
+              let allZero = true;
+              for (let i = 0; i < 32; i++) if (this.audio.sccWave[ch * 32 + i] !== 0) { allZero = false; break; }
+              if (allZero) {
+                for (let i = 0; i < 32; i++) {
+                  const s = Math.round(Math.sin((i / 32) * Math.PI * 2) * 110);
+                  this.audio.sccWrite(ch * 32 + i, s & 0xFF, true);
+                }
+              }
+            }
+            this.audio.sccWrite(0xA0 + ch * 2, per & 0xFF, true);
+            this.audio.sccWrite(0xA1 + ch * 2, (per >> 8) & 0x0F, true);
+            this.audio.sccWrite(0xAA + ch, vol, true);
+            const nextEn = vol > 0 ? (this.audio.sccEnable | (1 << ch)) : (this.audio.sccEnable & ~(1 << ch));
+            this.audio.sccWrite(0xAF, nextEn, true);
+            break;
+          }
+
+          case 'ADPCM': {
+            // Convenience BASIC CALL ADPCM(startByte, stopByte [, deltaN [, vol [, repeat]]])
+            const sByte = args[0] && args[0].trim() ? (Math.floor(Number(this.evalExpr(args[0]))) & 0x3FFFF) : 0;
+            const eByte = args[1] && args[1].trim() ? (Math.floor(Number(this.evalExpr(args[1]))) & 0x3FFFF) : (sByte + 255);
+            const dn = args[2] && args[2].trim() ? (Math.floor(Number(this.evalExpr(args[2]))) & 0xFFFF) : 0x49BA;
+            const vol = args[3] && args[3].trim() ? (Math.floor(Number(this.evalExpr(args[3]))) & 0xFF) : 255;
+            const rep = args[4] && args[4].trim() ? (Math.floor(Number(this.evalExpr(args[4]))) !== 0) : false;
+            this.audio.playY8950Adpcm(sByte, eByte, dn, vol, rep);
+            break;
+          }
+
+          case 'MIDI': {
+            // Convenience BASIC CALL MIDI(b1 [, b2 [, b3 ...]])
+            for (const a of args) {
+              if (a && a.trim()) {
+                this.audio.outMidiData(Math.floor(Number(this.evalExpr(a))) & 0xFF);
+              }
+            }
+            break;
+          }
+
           default:
 
             // Ignore unknown CALL extensions gracefully
@@ -14817,6 +16470,99 @@
       }
 
 
+
+      async execPcmPlay(args) {
+        if (!args || !args.length) return;
+        const a0 = args[0].trim();
+        let bytes = null;
+        let rateCode = 0;
+
+        // 1. Filename form: CALL PCMPLAY("VOICE.PCM" [, rate])
+        if (a0.startsWith('"') || (a0.endsWith('$') && !a0.startsWith('@'))) {
+          const fname = String(this.evalExpr(a0)).trim();
+          rateCode = args[1] && args[1].trim() ? Number(this.evalExpr(args[1])) : 0;
+          const found = await this.findBasicFileBytes(fname, this.currentDrive, false);
+          if (!found || !found.bytes) throw new Error('File not found');
+          bytes = found.bytes;
+        } else if (/^[A-Za-z][A-Za-z0-9_]*[%!#$]?\s*\(\s*\)$/.test(a0)) {
+          // 2. Numeric array form: CALL PCMPLAY(arr() [, length [, rate]])
+          const arrName = this.normalizeVarName(a0.replace(/\(\s*\)$/, '').trim());
+          const arrObj = this.arrays ? this.arrays.get(arrName) : null;
+          if (!arrObj || !arrObj.data) throw new Error('Subscript out of range');
+          const maxLen = arrObj.data.length;
+          const len = (args[1] && args[1].trim()) ? Math.min(maxLen, Math.max(0, Math.floor(Number(this.evalExpr(args[1]))))) : maxLen;
+          rateCode = args[2] && args[2].trim() ? Number(this.evalExpr(args[2])) : 0;
+          bytes = new Uint8Array(len);
+          for (let i = 0; i < len; i++) bytes[i] = Math.floor(Number(arrObj.data[i] || 0)) & 0xFF;
+        } else {
+          // 3. Address form:
+          //    CALL PCMPLAY(@start, end [, rate [, S]])  -> inclusive [start..end]
+          //    CALL PCMPLAY(start, length [, rate [, S]]) -> start..start+length-1
+          const isAtForm = a0.startsWith('@');
+          const startExpr = isAtForm ? a0.slice(1).trim() : a0;
+          const rawStart = Math.floor(Number(this.evalExpr(startExpr)));
+          const startAddr = rawStart < 0 ? (rawStart & 0xFFFF) : rawStart;
+          const arg1 = args[1] && args[1].trim() ? Math.floor(Number(this.evalExpr(args[1]))) : 256;
+          const hasS = args.some((t, idx) => idx >= 2 && /^S$/i.test(t.trim()));
+          const rateArg = args[2] && args[2].trim() && !/^S$/i.test(args[2].trim()) ? args[2] : null;
+          rateCode = rateArg ? Number(this.evalExpr(rateArg)) : 0;
+          const isVram = hasS || startAddr >= 0x10000;
+          let count = 0;
+          if (isAtForm) {
+            const endAddr = arg1 < 0 ? (arg1 & 0xFFFF) : arg1;
+            count = Math.max(0, endAddr - startAddr + 1);
+          } else {
+            count = Math.max(0, arg1);
+          }
+          const safeCount = Math.min(count, isVram ? 0x20000 : 0x10000);
+          bytes = new Uint8Array(safeCount);
+          for (let i = 0; i < safeCount; i++) {
+            if (isVram) {
+              const a17 = (startAddr + i) & 0x1FFFF;
+              bytes[i] = (typeof this.display.vpeekEx === 'function')
+                ? (this.display.vpeekEx(a17) & 0xFF)
+                : (this.display.vpeek(a17 & 0x3FFF) & 0xFF);
+            } else {
+              bytes[i] = this.peekRam((startAddr + i) & 0xFFFF) & 0xFF;
+            }
+          }
+        }
+
+        const rate = this.audio.getPcmRateFromCode(rateCode);
+        this.audio.playPcmBuffer(bytes, rate);
+      }
+
+      execPcmRec(args) {
+        if (!args || !args.length) return;
+        const a0 = args[0].trim();
+        const fillVal = (typeof this.audio.pcmRecFillByte === 'number') ? (this.audio.pcmRecFillByte & 0xFF) : 0x80;
+        if (/^[A-Za-z][A-Za-z0-9_]*[%!#$]?\s*\(\s*\)$/.test(a0)) {
+          const arrName = this.normalizeVarName(a0.replace(/\(\s*\)$/, '').trim());
+          const arrObj = this.arrays ? this.arrays.get(arrName) : null;
+          if (!arrObj || !arrObj.data) throw new Error('Subscript out of range');
+          const len = (args[1] && args[1].trim()) ? Math.min(arrObj.data.length, Math.max(0, Math.floor(Number(this.evalExpr(args[1]))))) : arrObj.data.length;
+          for (let i = 0; i < len; i++) arrObj.data[i] = fillVal;
+          return;
+        }
+        const isAtForm = a0.startsWith('@');
+        const startExpr = isAtForm ? a0.slice(1).trim() : a0;
+        const rawStart = Math.floor(Number(this.evalExpr(startExpr)));
+        const startAddr = rawStart < 0 ? (rawStart & 0xFFFF) : rawStart;
+        const arg1 = args[1] && args[1].trim() ? Math.floor(Number(this.evalExpr(args[1]))) : 256;
+        const hasS = args.some((t, idx) => idx >= 2 && /^S$/i.test(t.trim()));
+        const isVram = hasS || startAddr >= 0x10000;
+        const count = isAtForm ? Math.max(0, ((arg1 < 0 ? (arg1 & 0xFFFF) : arg1) - startAddr + 1)) : Math.max(0, arg1);
+        const safeCount = Math.min(count, isVram ? 0x20000 : 0x10000);
+        for (let i = 0; i < safeCount; i++) {
+          if (isVram) {
+            const a17 = (startAddr + i) & 0x1FFFF;
+            if (typeof this.display.vpokeEx === 'function') this.display.vpokeEx(a17, fillVal, true);
+            else this.display.vpoke(a17 & 0x3FFF, fillVal);
+          } else {
+            this.pokeRam((startAddr + i) & 0xFFFF, fillVal);
+          }
+        }
+      }
 
       /* --- 64KB RAM, I/O Ports, R800/Z80 USR, BSAVE & BLOAD --- */
 
@@ -14864,6 +16610,18 @@
 
         if (this.cpu) return this.cpu.zPortIn(p);
 
+        if (p === 0xA4) return this.audio.inPcmData();
+
+        if (p === 0xA5) return this.audio.inPcmCtrl();
+
+        if (p === 0xC0) return this.audio.inY8950Status();
+
+        if (p === 0xC1) return this.audio.inY8950Data();
+
+        if (p === 0xE8) return this.audio.inMidiData();
+
+        if (p === 0xE9) return this.audio.inMidiStatus();
+
         return 0;
 
       }
@@ -14891,6 +16649,22 @@
         else if (p === 0xA0) this.audio.outPsgAddr(v);
 
         else if (p === 0xA1) this.audio.outPsgData(v);
+
+        else if (p === 0xA4) this.audio.outPcmData(v);
+
+        else if (p === 0xA5) this.audio.outPcmCtrl(v);
+
+        else if (p === 0xC0) this.audio.outY8950Addr(v);
+
+        else if (p === 0xC1) this.audio.outY8950Data(v);
+
+        else if (p === 0xE8) this.audio.outMidiData(v);
+
+        else if (p === 0xE9) this.audio.outMidiCmd(v);
+
+        else if (p === 0xEA || p === 0xEB) this.audio.outMidiCtrl(p, v);
+
+        else if (p >= 0xEC && p <= 0xEF) this.audio.outMidiPit(p - 0xEC, v);
 
       }
 
