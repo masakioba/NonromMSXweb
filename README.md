@@ -79,6 +79,9 @@ Admittedly, whether solving it roughly 42 years after MSX-DOS was born actually 
 - MSX-DOS 2 system call compatibility (JavaScript — no ROM or Microsoft system files)
 - MSX-DOS system call compatibility (JavaScript — no Microsoft system files required, though it is also capable of booting genuine Microsoft MSX-DOS)
 - PCM sound chip compatible (Javscript)
+- Konami SCC sound chip compatible (Javscript)
+- MSX-AUDIO sound chip compatible (Javscript)
+- MSX-MIDI sound chip compatible (Javscript)
 - PSG sound chip compatible (JavaScript)
 - FM OPLL sound compatible (JavaScript)
 - Web UI menu languages: English, Spanish, Japanese
