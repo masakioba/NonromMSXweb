@@ -79,6 +79,9 @@ Aunque, claro está, cabe preguntarse qué sentido tiene resolverlo unos 42 año
 - Compatible con llamadas al sistema de MSX-DOS 2 (JavaScript, sin ROM ni archivos de sistema de Microsoft)
 - Compatible con llamadas al sistema de MSX-DOS (JavaScript, sin archivos de sistema de Microsoft, aunque también es capaz de arrancar el MSX-DOS original de Microsoft)
 - Compatible con sonido PCM (Javscript)
+- Compatible con sonido Konami SCC (JavaScript)
+- Compatible con sonido MSX-AUDIO (JavaScript)
+- Compatible con sonido MSX-MIDI (JavaScript)
 - Compatible con sonido PSG (JavaScript)
 - Compatible con sonido FM (JavaScript)
 - Idiomas de la interfaz web: inglés, español y japonés
