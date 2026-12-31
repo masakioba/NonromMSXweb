@@ -24,7 +24,7 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 ワイルドキャット戦闘機からの攻撃を避けて爆撃するゲーム ....のつもり。マウス操作も可。  
 
 [MSX-BASIC ゲーム : MISSILE DEFENSE(ミサイル迎撃)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/missile.bas)  
-ワイルドキャット戦闘機からの攻撃を避けて爆撃するゲーム ....のつもり。マウス操作も可。
+ミサイルを迎撃します。マウス操作も可。
 
 [MSX-BASIC ゲーム : SUPER 2D Grand Prix(スーパー2Dグランプリ)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/sp2dgp.bas)  
 時事ネタ。このゲームを作るために40年無駄にしたという設定のカーレースゲーム ....のつもり。マウス操作も可。  
