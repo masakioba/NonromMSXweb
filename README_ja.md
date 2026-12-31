@@ -131,3 +131,257 @@ NonromMSXwebは wineに似た部分があります。
 - 実績が少ない。
 
 しかし、今すぐ試せます。
+
+# NonromMSXweb ファイル読み込み・起動ガイド
+
+NonromMSXweb（`msxnorom.html`）へ ROM・ディスク・カセット・単体ファイル・BASIC サンプルを渡す方法と、ブラウザの **CORS（クロスオリジン）問題**・`file://` 制限などの注意点をまとめたリファレンスです。
+
+---
+
+## 目次
+1. [ドライブ構成と保存先のルール（A: / B: / C:）](#1-ドライブ構成と保存先のルールa--b--c)
+2. [UI 操作によるファイルの渡し方](#2-ui-操作によるファイルの渡し方)
+   - [ドラッグ＆ドロップ](#2-1-ドラッグドロップ)
+   - [「ROM/DISK起動」ボタン](#2-2-romdisk起動ボタン)
+   - [「アップロード」ボタン](#2-3-アップロードボタン)
+   - [ドライブアイコン（A: / B: / C:）](#2-4-ドライブアイコンa--b--c)
+   - [BASIC サンプル選択（`./basicsrc/`）](#2-5-basic-サンプル選択basicsrc)
+   - [コード貼付・編集（クリップボード / `Ctrl+V`）](#2-6-コード貼付編集クリップボード--ctrlv)
+3. [URL パラメーターによる自動起動](#3-url-パラメーターによる自動起動)
+   - [自動判別起動（`?run=` / `?url=`）](#3-1-自動判別起動run--url)
+   - [WebMSX 互換パラメーター](#3-2-webmsx-互換パラメーター)
+   - [DOS 2 デフォルト起動（`?d=1`）](#3-3-dos-2-デフォルト起動d1)
+   - [BASIC ソース共有 URL（`#b=`）](#3-4-basic-ソース共有-urlb)
+4. [ファイル種別ごとの挙動まとめ](#4-ファイル種別ごとの挙動まとめ)
+   - [ROM カートリッジ（`.rom`）](#4-1-rom-カートリッジrom)
+   - [フロッピーディスクイメージ（`.dsk`）](#4-2-フロッピーディスクイメージdsk)
+   - [カセットテープ（`.cas`）](#4-3-カセットテープcas)
+   - [ZIP アーカイブ（`.zip`）](#4-4-zip-アーカイブzip)
+   - [単体ファイル（`.bas` / `.bin` / `.com` / その他）](#4-5-単体ファイルbas--bin--com--その他)
+5. [BASIC ⇔ MSX-DOS 2 間のファイル実行・取り出し](#5-basic--msx-dos-2-間のファイル実行取り出し)
+6. [CORS（CROSS）問題・`file://` 制限・HTTPS の注意点](#6-corscross問題file-制限https-の注意点)
+7. [よくあるトラブルと対処法](#7-よくあるトラブルと対処法)
+
+---
+
+## 1. ドライブ構成と保存先のルール（A: / B: / C:）
+
+| ドライブ | 用途 | 永続化 | 備考 |
+|---|---|---|---|
+| **A:** | フロッピーディスク 1（`.dsk` / 仮想ディスク `.zip`） | なし（メモリ上） | 差し替えで上書き |
+| **B:** | フロッピーディスク 2（`.dsk` / 仮想ディスク `.zip`） | なし（メモリ上） | 2枚組ディスク等で使用 |
+| **C:** | ブラウザ内蔵ストレージ（IndexedDB） | **永続保存** | BASIC と MSX-DOS 2 で共有。サブディレクトリ対応 |
+
+- **初回起動時の同梱ファイル（C:）**: `msx_r800.js` から初回のみ `CR3.BIN`・`CR3.COM`・`SPC3.COM` が自動配置されます（削除後に再配置はされません）。
+- **C: を汚さない原則**: `.rom`・`.dsk`・`.cas`・`.zip`、および URL の `?run=` で開いた `.bin`・`.com`・`.bas` は **メモリ上だけで実行され、C:（IndexedDB）へは保存されません**。
+
+---
+
+## 2. UI 操作によるファイルの渡し方
+
+### 2-1. ドラッグ＆ドロップ
+画面上のどこへファイルをドロップしても、現在のモードと拡張子／ヘッダから自動判別されます。
+
+- **MSX-BASIC 画面でドロップした場合**
+  - `.rom`（または先頭 / `0x4000` に `AB` ヘッダを持つ 8KB 以上）→ メモリ上で ROM 起動（C: に保存しない）
+  - `.dsk` → ドライブ選択／「挿入のみ or 起動」モーダルを表示（C: に保存しない）
+  - `.cas`（または MSX CAS ヘッダ）→ カセットをセットして自動起動（C: に保存しない）
+  - `.zip` → 中身に応じて ROM/DSK/CAS 起動、または仮想 FAT12 ディスク化（詳細は [4-4](#4-4-zip-アーカイブzip)）
+  - `.bas` / `.txt` → **`C:` ドライブへ保存**すると同時に **BASIC メモリ（`LIST`）へ読み込み**（トークン化 `0xFF` バイナリも自動デトークナイズ）
+  - `.bin` / `.com` / `.dat` / その他 → **`C:` ドライブへ保存**
+  - `.jsonl` → JSONL プログラム集として取り込み
+- **MSX-DOS 2 画面でドロップした場合**
+  - `.rom` / `.dsk` / `.cas` / `.zip` / `.jsonl` → 自動的に MSX 側へ渡して起動・処理（ROM/DSK/CAS 起動時は自動で DOS 2 を抜けて MSX 画面へ切替）
+  - 上記以外の通常ファイル（`.com` / `.bin` / `.bas` / `.c` / `.asm` / `.h` / `.bat` / `.txt` 等）→ **現在 DOS 2 で開いているドライブ＆カレントディレクトリへ直接保存**
+
+### 2-2. 「ROM/DISK起動」ボタン
+- 対応拡張子: `.rom` / `.dsk` / `.cas` / `.zip`
+- ローカル PC からファイルを選んで即起動します（BASIC 実行中や DOS 2 モード中でも自動的に停止・切替してから起動、カラーパレットも `15,4,4` にリセット）。
+
+### 2-3. 「アップロード」ボタン
+- ドラッグ＆ドロップと同一の処理を行います。複数ファイルの同時選択が可能です。
+
+### 2-4. ドライブアイコン（A: / B: / C:）
+- 画面下部の **A: / B:** アイコンをクリックすると、そのドライブ狙い撃ちで `.dsk` / `.zip` の挿入・起動・MSX-DOS 起動・`FILES` 表示・イジェクトが行えます。
+- **C:** アイコンからブラウザ内ストレージのファイル一覧を確認・管理できます。
+
+### 2-5. BASIC サンプル選択（`./basicsrc/`）
+プルダウン（`Select BASIC Sample...`）は、HTML 内の配列定義と **外部 `.bas` ファイルの自動読み込み** の両方に対応しています。
+
+- HTML の `<select id="sample-select">` に `<option value="xxxx.bas">タイトル</option>` と書くか、`SAMPLE_PROGRAMS` に `key: 'xxxx.bas'` と書くと、選択時に **`./basicsrc/xxxx.bas`** を `fetch()` で取得して自動実行します。
+- ASCII / UTF-8（BOM 付き可）・MSX トークン化バイナリ（先頭 `0xFF`）の両方に対応。
+- 実行直前にカラーパレット＆画面色（`15,4,4`）を自動リセットします。
+- **注意**: `fetch()` を使うため、`http://` / `https://` サーバー上でのみ動作します（`file://` 直開きでは不可。詳細は [6章](#6-corscross問題file-制限https-の注意点)）。
+
+### 2-6. コード貼付・編集（クリップボード / `Ctrl+V`）
+- 画面上で `Ctrl+V` または「貼付 (Paste)」を押すと、クリップボードの BASIC ソースを取り込みます。
+- すでにメモリにプログラムがある状態で番号付きコードを貼り付けると、**「消してから貼り付け（NEW + 貼付）」「追加して貼り付け」「キャンセル」** の確認モーダルが表示されます（メモリが空なら即貼付）。
+
+---
+
+## 3. URL パラメーターによる自動起動
+
+クエリ（`?`）とハッシュ（`#`）の両方に対応し、パラメーター名の大文字・小文字は区別しません。
+
+### 3-1. 自動判別起動（`?run=` / `?url=`）
+拡張子とファイル先頭バイトから自動判別して **C: に保存せずメモリ上で直接実行** します。
+
+```text
+https://example.com/NonromMSXweb/?run=basicsrc/rikko.bas
+https://example.com/NonromMSXweb/?run=games/spc3.com
+https://example.com/NonromMSXweb/?run=games/cr3.bin
+https://example.com/NonromMSXweb/?run=games/1942.rom
+https://example.com/NonromMSXweb/?run=games/arctic.zip
+https://example.com/NonromMSXweb/?run=games/tape.cas
+```
+
+| 形式 | `?run=` の動作 | C: 保存 |
+|---|---|---|
+| `.bas` | デトークナイズ／UTF-8 デコード → 色リセット → BASIC で自動実行 | しない |
+| `.bin` | 色リセット → メモリ上で直接 `BLOAD ,R` 実行 | しない |
+| `.com` | MSX-DOS 2 へ切替 → メモリ上から直接 `.COM` 実行 | しない |
+| `.rom` | 3.58MHz へ自動切替 → カートリッジ ROM 起動 | しない |
+| `.dsk` | A: にマウント → ディスク起動（ブートセクタ / `AUTOEXEC.BAS` / MSX-DOS） | しない |
+| `.cas` | カセット挿入 → 先頭種別に応じて自動起動 | しない |
+| `.zip` | 中身を解析して単体即起動／仮想 FAT12 ディスク化（下記 [4-4](#4-4-zip-アーカイブzip)） | しない |
+
+### 3-2. WebMSX 互換パラメーター
+
+| 用途 | パラメーター名（いずれでも可） |
+|---|---|
+| ROM 起動 | `ROM`, `ROM_URL`, `CARTRIDGE1`, `CARTRIDGE1_URL` |
+| ディスク A: 起動 | `DISK`, `DISK_URL`, `DISKA`, `DISKA_URL`, `DISKA_FILES_URL` |
+| ディスク B: 挿入のみ（A: と併用可） | `DISKB`, `DISKB_URL`, `DISKB_FILES_URL` |
+| カセット起動 | `TAPE`, `TAPE_URL`, `CAS`, `CAS_URL`, `CASSETTE_URL` |
+| ディスク挿入後に指定 `.BAS` を実行 | `BASIC_RUN`（例: `?DISK=demo.zip&BASIC_RUN=GAME.BAS`） |
+
+使用例：
+```text
+?CARTRIDGE1_URL=games/1942.zip
+?DISKA_URL=games/disk1.zip&DISKB_URL=games/disk2.zip
+?TAPE_URL=games/game_cas.zip
+?DISK=games/pack.zip&BASIC_RUN=MAIN.BAS
+```
+
+### 3-3. DOS 2 デフォルト起動（`?d=1`）
+- `?d=1`（または `&d=1` / `#d=1`）を指定し、かつ ROM・ディスク・カセット・`?run=`・`#b=` の指定が無い場合、**MSX-DOS 2 画面をデフォルトで起動**します。
+```text
+https://example.com/NonromMSXweb/?d=1
+```
+
+### 3-4. BASIC ソース共有 URL（`#b=`）
+- ツールバーの URL 共有ボタンで生成される形式です。
+```text
+#b=<圧縮またはURLエンコード済みBASICソース>
+#b=<ソース>&run=0   （読み込みのみで自動実行しない）
+```
+※ `b=` が含まれる場合、`run=0` / `run=1` は自動実行フラグとして扱われ、メディア起動の `?run=` とは衝突しません。
+
+---
+
+## 4. ファイル種別ごとの挙動まとめ
+
+### 4-1. ROM カートリッジ（`.rom`）
+- メガロムマッパー（ASCII8 / ASCII16 / Konami / Konami SCC 等）を自動判別し、3.58MHz クロックで起動します。
+- BASIC から `ROM "file.rom"` でも起動可能。
+
+### 4-2. フロッピーディスクイメージ（`.dsk`）
+- 720KB / 360KB の FAT12 ディスクイメージ（および独自ブートローダー付きゲームディスク）に対応。
+- ブートセクタ実行 → 該当しない標準 FAT12 の場合は `MSXDOS.SYS`+`COMMAND.COM` があれば MSX-DOS 起動、`AUTOEXEC.BAS` があれば BASIC 自動実行、無ければファイル一覧を表示。
+- URL 起動時は確認モーダルをスキップして即 A: から起動します。
+
+### 4-3. カセットテープ（`.cas`）
+- 標準 `.CAS` ヘッダ（`1F A6 DE BA CC 13 7D 74`）を自動認識。
+- 自動起動時は先頭ファイル種別を判別して以下を自動実行します：
+  - BINARY (`0xD0`) → `BLOAD "CAS:",R`
+  - TOKENIZED BASIC (`0xD3`) → `CLOAD` + `RUN`
+  - ASCII (`0xEA`) → `RUN "CAS:"`
+- BASIC からは `CLOAD` / `CLOAD?` / `CSAVE` / `LOAD "CAS:"` / `SAVE "CAS:"` / `RUN "CAS:"` / `BLOAD "CAS:",R` / `BSAVE "CAS:"` / `MOTOR ON|OFF` が使用可能。
+
+### 4-4. ZIP アーカイブ（`.zip`）
+ZIP 内のファイル構成によって動作が自動的に分岐します：
+
+1. **ZIP 内に `.rom` / `.dsk` / `.cas` が 1個だけある場合**
+   - `.rom`・`.cas`、および URL 起動時の `.dsk` は確認画面なしで即起動。
+   - ローカルから `.dsk` 入り ZIP を開いた場合はドライブ A:/B: と「挿入のみ / 起動」を選べます。
+2. **ZIP 内に `.rom` / `.dsk` / `.cas` が複数ある場合**
+   - 選択モーダルが表示され、起動・挿入したいファイルを選べます。
+3. **ZIP 内に `.rom` / `.dsk` / `.cas` が無い場合（プログラム＋データファイル複数など）**
+   - **仮想 720KB FAT12 フロッピーディスク（A:）として全ファイルを一括マウント**します（上限: 展開後 700KB・112ファイル・圧縮 2MB）。
+   - `AUTOEXEC.BAS` が同梱されていれば自動実行（中から同梱の `.DAT` / `.BIN` 等をそのまま読み込み可能）。
+   - `AUTOEXEC.BAS` 以外の `.BAS` を自動実行したい場合は `?DISK=pack.zip&BASIC_RUN=GAME.BAS` を使用します。
+   - `MSXDOS.SYS` + `COMMAND.COM` が同梱されていれば MSX-DOS を起動します。
+
+### 4-5. 単体ファイル（`.bas` / `.bin` / `.com` / その他）
+
+| 拡張子 | ローカルドロップ / アップロード | URL (`?run=`) |
+|---|---|---|
+| `.bas` | `C:` へ保存 ＋ BASIC メモリ (`LIST`) へ読込（自動実行なし） | `C:` へ保存せずメモリ上で読込＆自動実行 |
+| `.bin` | `C:` へ保存（`BLOAD "C:NAME.BIN",R` で実行） | `C:` へ保存せずメモリ上で直接 `BLOAD ,R` |
+| `.com` | `C:` へ保存（DOS 2 または BASIC から `NAME.COM` で実行） | `C:` へ保存せず DOS 2 へ切替えてメモリ直接実行 |
+| `.c` / `.asm` / `.txt` 等 | BASIC 画面では `C:` ルート、DOS 2 画面ではカレントディレクトリへ保存 | — |
+
+---
+
+## 5. BASIC ⇔ MSX-DOS 2 間のファイル実行・取り出し
+
+- **BASIC → DOS 2**
+  - `DOS2` または `CALL SYSTEM`（`_SYSTEM`）で DOS 2 シェルへ移行
+  - `spc3.com` / `A:TEST.COM` のように `.com` 拡張子付きで打つと自動で DOS 2 モードへ移って実行
+  - `FILES "*.BAS"` / `KILL "*.TMP"` / `CALL CD("SUB")` / `CALL MD("SUB")` / `CALL RD("SUB")` 対応
+- **DOS 2 → BASIC**
+  - `xxxx.bas`（`.bas` 拡張子必須）と打つと BASIC へ移って自動実行（DOS 2 へは戻らない）
+  - `bload "cr3.bin",r` と打つと BASIC へ移って `BLOAD` 実行
+- **PC へのダウンロード（取り出し）**
+  - BASIC: `DOWNLOAD "filename"`（トークン化 `.BAS` は自動で ASCII テキストへ変換してダウンロード）
+  - DOS 2: `DOWNLOAD filename`
+- **色のリセット**
+  - BASIC / DOS 2 共通: `COLRESET`（16色パレット＋文字・背景・枠を `15,4,4` に初期化。BASIC では `COLOR=NEW` / `COLOR=RESTORE` も実機互換で動作）
+
+---
+
+## 6. CORS（CROSS）問題・`file://` 制限・HTTPS の注意点
+
+ブラウザのセキュリティ仕様により、`fetch()` を使う機能（`?run=` / WebMSX URL パラメーター / `Select BASIC Sample...` の `./basicsrc/` 読込）には次のルールがあります。
+
+### 6-1. CORS（クロスオリジン）問題
+- **同一オリジン（同じスキーム・ドメイン・ポート）なら問題なし**
+  - 例: `https://masakioba.github.io/NonromMSXweb/` 上の HTML から同じサイトの `basicsrc/rikko.bas` や `games/spc3.com` を読む場合は CORS エラーになりません。
+- **別ドメインの URL を指定する場合**
+  - 相手サーバーが HTTP レスポンスヘッダに **`Access-Control-Allow-Origin: *`**（または自サイト許可）を返している場合のみ読み込めます。
+  - 許可ヘッダが無い外部サイトの URL（直リンク禁止サイト等）を指定すると、ブラウザが通信を遮断して **`Failed to fetch`（CORS エラー）** になります。
+  - **対策**: 配布したいファイルは原則 **NonromMSXweb と同じサーバー（GitHub Pages 等）内に配置** して相対パスで指定してください。
+
+### 6-2. ローカル `file://` 直開きの制限
+- `msxnorom.html` をエクスプローラーからダブルクリックして **`file:///...`** で開いた場合、Chrome / Edge / Firefox はセキュリティ制限により **同一フォルダ内の `./basicsrc/xxxx.bas` に対する `fetch()` すらすべてブロック** します（`Failed to fetch`）。
+- **ローカルPCでの動作確認方法**:
+  - ローカルファイル選択（ドラッグ＆ドロップ / 「ROM/DISK起動」 / 「アップロード」ボタン）は `file://` でも動作します。
+  - `./basicsrc/` サンプルや `?run=` URL 起動を試すときは、フォルダ上で簡易 HTTP サーバーを立てて `http://localhost:8000/msxnorom.html` で開いてください。
+    ```powershell
+    python -m http.server 8000
+    ```
+
+### 6-3. HTTPS と Mixed Content（混在コンテンツ）
+- NonromMSXweb を **`https://`**（GitHub Pages 等）で公開している場合、URL パラメーターに **`http://`**（暗号化なし）の外部 URL を指定すると、ブラウザの Mixed Content 保護でブロックされます。
+- 外部 URL を指定する場合は必ず **`https://`** にするか、同一サーバーの相対パスを使ってください。
+
+### 6-4. サーバー上の大文字・小文字（Linux / GitHub Pages）
+- Windows のローカル環境では `RIKKO.BAS` と `rikko.bas` を区別しませんが、**GitHub Pages や Linux サーバーでは厳密に区別**されます。
+- `<option value="rikko.bas">` や `?run=basicsrc/rikko.bas` のファイル名・フォルダ名は、サーバー上の実ファイル名と大文字・小文字を完全一致させてください。
+
+### 6-5. URL 直起動時の音声自動再生制限（Autoplay Policy）
+- URL 直アクセス時は初回クリック／キー入力までブラウザが `AudioContext` を一時停止（`suspended`）するため、音は最初の操作後から鳴り始めます。
+- なお `IF PLAY(0) THEN ...` で演奏終了待ちをする BASIC プログラムが自動再生制限でフリーズしないよう、NonromMSXweb 本体側で実時間フォールバックおよび初回操作時の自動 `resume()` に対応済みです。
+
+---
+
+## 7. よくあるトラブルと対処法
+
+| 症状 | 主な原因 | 対処法 |
+|---|---|---|
+| `Failed to fetch` が出る（サンプル選択 / `?run=`） | ① `file://` 直開き ② 別ドメインの CORS ブロック ③ HTTPS 上から `http://` を指定 | HTTP/HTTPS サーバー経由で開く／同一サーバーへ配置／`https://` を使用 |
+| `HTTP 404` が出る | ファイル配置ミス、または Linux サーバーでの大文字・小文字不一致 | パス（`basicsrc/` 直下等）と小文字・大文字の一致を確認 |
+| サーバー更新したのに古い挙動のまま | ブラウザのキャッシュ | `Ctrl + F5` でスーパーリロード |
+| `.bas` をアップロードしたのに `C:` に見えない | 旧版キャッシュ、または DOS 2 側のカレントディレクトリが違う | 最新版なら `C:\` に自動保存されるため `FILES "C:"` で確認 |
+| 別ゲームへ切り替えたあと画面色が変なまま | 前のゲームがカラーパレットや `COLOR 15,1,1` を変更したまま | BASIC / DOS 2 で `COLRESET` を実行（サンプル選択や ROM/DSK 起動時は自動実行） |
+
