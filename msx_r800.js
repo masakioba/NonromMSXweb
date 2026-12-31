@@ -50,6 +50,8 @@
       this.banks8 = [0, 1 % this.numBanks8, 2 % this.numBanks8, 3 % this.numBanks8];
       this.banks16 = [0, 0];
       this.sccEnabled = false;
+      this.sccPlusEnabled = false;
+      this.sccPlusModeReg = 0;
 
       if (this.mapper === 'ASCII8') {
         this.banks8 = [0, 0, 0, 0];
@@ -244,17 +246,34 @@
         return null;
       }
       if (this.mapper === 'KONAMI_SCC') {
+        if (a >= 0xBFFE && a <= 0xBFFF) {
+          this.sccPlusModeReg = v;
+          this.sccPlusEnabled = ((v & 0x20) !== 0) && ((this.banks8[3] & 0x80) !== 0);
+          return null;
+        }
         if (a >= 0x5000 && a < 0x5800) return setBank8(0, v);
         if (a >= 0x7000 && a < 0x7800) return setBank8(1, v);
         if (a >= 0x9000 && a < 0x9800) {
-          this.sccEnabled = ((v & 0x3F) === 0x3F);
+          this.sccEnabled = ((this.sccPlusModeReg & 0x20) === 0) && ((v & 0x3F) === 0x3F);
           if (!this.sccEnabled) return setBank8(2, v);
           return null;
         }
-        if (a >= 0xB000 && a < 0xB800) return setBank8(3, v);
+        if (a >= 0xB000 && a < 0xB800) {
+          this.sccPlusEnabled = ((this.sccPlusModeReg & 0x20) !== 0) && ((v & 0x80) !== 0);
+          if (!this.sccPlusEnabled) return setBank8(3, v);
+          return null;
+        }
         return null;
       }
       return null;
+    }
+
+    isSccAddr(addr16) {
+      if (this.mapper !== 'KONAMI_SCC') return false;
+      const a = addr16 & 0xFFFF;
+      if (this.sccEnabled && a >= 0x9800 && a < 0x9900) return true;
+      if (this.sccPlusEnabled && a >= 0xB800 && a < 0xB900) return true;
+      return false;
     }
   }
 
@@ -604,12 +623,21 @@
       this.vdpStatus2 = 0;    // S#2 (bit 4 = BD search found, bit 7 = TR, bit 0 = CE)
       this.vdpStatus7 = 0;    // S#7 (POINT color result)
       this.vdpSearchX = 0;    // S#8 / S#9 (SRCH match X)
-      this.vdpTransfer = null; // Active LMMC (0xB) / HMMC (0xF) CPU->VRAM command state
+      this.vdpTransfer = null; // Active LMMC (0xB) / HMMC (0xF) / LMCM (0xA) VDP transfer state
+      this.vdpHBlankLine = 0;  // V9938 R#19 H-Blank interrupt line
       this.chputGraphPrefix = false;
       this.ppiPortC = 0;    // PPI 8255 Port C (bits 0..3 = keyboard matrix row)
       this.primarySlotReg = 0xFF; // PPI Port A (&HA8) Primary Slot Register
       this.cpuMode = 1;     // MSX turboR CPU mode (0=Z80, 1=R800 ROM, 2=R800 DRAM)
+      this.s1990Addr = 0;   // MSX turboR Panasonic S1990 register select (&HE4)
+      this.s1990Regs = new Uint8Array(16); // S1990 internal registers (&HE5)
+      this.s1990CounterBaseCycles = 0;     // S1990 16-bit 255.68kHz free-running counter (&HE6/&HE7)
+      this.s1990CounterBaseMs = Date.now();
+      this.pauseSwitch = false;
       this.rtcRam = new Uint8Array(64); // MSX2 RP-5C01 RTC 4 blocks x 16 nibbles
+      this.rtcAddr = 0;     // RP-5C01 RTC register latch (&HB4)
+      this.rtcBlock = 0;    // RP-5C01 active block 0..3 (Mode Reg 13 bits 0..1)
+      this.rtcTimeOffsetMs = 0; // Offset from host clock for SET DATE / SET TIME
       this.cassette = null;   // Mounted MSXCassette (.CAS) tape deck
       this.cassetteBuf = [];  // Virtual cassette tape buffer (TAPOON/TAPOUT -> TAPION/TAPIN)
       this.cassettePos = 0;
@@ -678,12 +706,21 @@
       this.vdpStatus2 = 0;
       this.vdpStatus7 = 0;
       this.vdpTransfer = null;
+      this.vdpHBlankLine = 0;
       this.vdpSearchX = 0;
       this.chputGraphPrefix = false;
       this.ppiPortC = 0;
       this.primarySlotReg = 0xFF;
       this.cpuMode = 1;
+      this.s1990Addr = 0;
+      this.s1990Regs.fill(0);
+      this.s1990CounterBaseCycles = 0;
+      this.s1990CounterBaseMs = Date.now();
+      this.pauseSwitch = false;
       this.rtcRam.fill(0);
+      this.rtcAddr = 0;
+      this.rtcBlock = 0;
+      this.rtcTimeOffsetMs = 0;
       this.cassetteBuf = [];
       this.cassettePos = 0;
       this.cassetteMotor = false;
@@ -696,15 +733,15 @@
     }
 
     initSystemRomAndWorkArea() {
-      // Fill BIOS entry area (0x0000-0x0188) with RET (0xC9) placeholders
-      for (let a = 0x0000; a < 0x0188; a++) this.memory[a] = 0xC9;
+      // Fill BIOS entry area (0x0000-0x0190) with RET (0xC9) placeholders
+      for (let a = 0x0000; a < 0x0190; a++) this.memory[a] = 0xC9;
 
       // MSX Main-ROM standard header constants
       this.memory[0x0006] = 0x98; // VDP Data Read Port
       this.memory[0x0007] = 0x98; // VDP Data Write Port
       this.memory[0x002B] = 0x00; // 60Hz NTSC, Japanese charset
       this.memory[0x002C] = 0x00; // Basic version / keyboard
-      this.memory[0x002D] = 0x01; // MSX2 ID (0=MSX1, 1=MSX2, 2=MSX2+, 3=turboR)
+      this.memory[0x002D] = 0x03; // MSX turboR ID (0=MSX1, 1=MSX2, 2=MSX2+, 3=turboR)
       this.memory[0x002E] = 0x00;
 
       // Standard MSX-BASIC & MSX2 system work area defaults
@@ -773,7 +810,7 @@
       this.biosRom[0x0007] = 0x98;
       this.biosRom[0x002B] = 0x00;
       this.biosRom[0x002C] = 0x00;
-      this.biosRom[0x002D] = 0x01;
+      this.biosRom[0x002D] = 0x03;
       this.biosRom[0x002E] = 0x00;
       this.syncFontToBiosRom();
       // Populate Slot 2 Virtual Disk-ROM (header "AB" + RET placeholders at &H4010..&H401F)
@@ -924,11 +961,19 @@
       const a = addr & 0xFFFF;
       const p = (a >> 14) & 3;
       const primary = slot & 3;
+      if (primary === 1 && this.cartridge && this.cartridge.isSccAddr(a)) {
+        const audio = this.host.audio;
+        if (audio && typeof audio.sccRead === 'function') {
+          return audio.sccRead(a, this.cartridge.sccPlusEnabled) & 0xFF;
+        }
+      }
       if (this.slotBankingActive && primary === ((this.primarySlotReg >> (p * 2)) & 3)) {
         return this.memory[a];
       }
       if (primary === 0) return a < 32768 ? this.biosRom[a] : 0xFF;
-      if (primary === 1 && this.cartridge) return this.cartridge.readByte(a);
+      if (primary === 1 && this.cartridge) {
+        return this.cartridge.readByte(a);
+      }
       if (primary === 2 && p === 1 && this.disk) return this.diskRom[a - 0x4000];
       if (primary === 3) {
         if (!this.slotBankingActive) return this.memory[a];
@@ -975,10 +1020,10 @@
       this.irqContextStack = [];
       this.waitingForInterrupt = false;
       this.syncMapperRamToMemory();
-      for (let a = 0x0000; a < 0x0188; a++) this.memory[a] = 0xC9;
+      for (let a = 0x0000; a < 0x0190; a++) this.memory[a] = 0xC9;
       this.memory[0x0006] = 0x98;
       this.memory[0x0007] = 0x98;
-      this.memory[0x002D] = 0x01;
+      this.memory[0x002D] = 0x03;
       this.memory[0xFFFF] = 0xC9;
     }
 
@@ -1241,19 +1286,29 @@
         return true;
       }
       if (fn === 0x2A) { // Get Date
-        const d = new Date();
+        const d = this.getRtcNow();
         this.setHL(d.getFullYear());
         this.d = d.getMonth() + 1;
         this.e = d.getDate();
         this.a = d.getDay();
         return true;
       }
+      if (fn === 0x2B) { // Set Date
+        const ok = this.setRtcDate(this.getHL(), this.d, this.e);
+        this.a = ok ? 0x00 : 0xFF;
+        return true;
+      }
       if (fn === 0x2C) { // Get Time
-        const d = new Date();
+        const d = this.getRtcNow();
         this.h = d.getHours();
         this.l = d.getMinutes();
         this.d = d.getSeconds();
         this.e = Math.floor(d.getMilliseconds() / 10);
+        return true;
+      }
+      if (fn === 0x2D) { // Set Time
+        const ok = this.setRtcTime(this.h, this.l, this.d);
+        this.a = ok ? 0x00 : 0xFF;
         return true;
       }
       if (fn === 0x6F) { // Get MSX-DOS Version (MSX-DOS 1 -> BC=0x0000)
@@ -1548,6 +1603,15 @@
 
     readMem(addr) {
       const a = addr & 0xFFFF;
+      if (this.slotBankingActive && this.cartridge && this.cartridge.isSccAddr(a)) {
+        const page = (a >> 14) & 3;
+        if (((this.primarySlotReg >> (page * 2)) & 3) === 1) {
+          const audio = this.host.audio;
+          if (audio && typeof audio.sccRead === 'function') {
+            return audio.sccRead(a, this.cartridge.sccPlusEnabled) & 0xFF;
+          }
+        }
+      }
       if (a === 0xFC9E || a === 0xFC9F) {
         const interp = this.host.interp;
         if (interp && typeof interp.getTimeTicks === 'function') {
@@ -1570,6 +1634,13 @@
           this.mapperRam[seg * 16384 + (a & 0x3FFF)] = v;
           this.memory[a] = v;
         } else if (slot === 1 && this.cartridge) {
+          if (this.cartridge.isSccAddr(a)) {
+            const audio = this.host.audio;
+            if (audio && typeof audio.sccWrite === 'function') {
+              audio.sccWrite(a, v, this.cartridge.sccPlusEnabled);
+            }
+            return;
+          }
           const patch = this.cartridge.write(a, v);
           if (patch) {
             const targetPage = (patch.base >> 14) & 3;
@@ -2158,7 +2229,12 @@
         case 0b01100: return 5; // GRAPHIC 4 (SCREEN 5)
         case 0b10000: return 6; // GRAPHIC 5 (SCREEN 6)
         case 0b10100: return 7; // GRAPHIC 6 (SCREEN 7)
-        case 0b11100: return 8; // GRAPHIC 7 (SCREEN 8)
+        case 0b11100: {         // GRAPHIC 7 (SCREEN 8 / V9958 SCREEN 10, 11, 12)
+          const r25 = this.vdpRegs[25] & 0xFF;
+          if ((r25 & 0x18) === 0x18) return 10; // YJK + YAE (SCREEN 10/11)
+          if ((r25 & 0x08) === 0x08) return 12; // Pure YJK (SCREEN 12)
+          return 8;
+        }
         default: return -1;
       }
     }
@@ -2180,6 +2256,7 @@
       if (updateSysVars) {
         if (r <= 7) this.memory[0xF3DF + r] = v; // RG0SAV..RG7SAV
         else if (r >= 8 && r <= 23) this.memory[0xFFE7 + (r - 8)] = v; // RG8SAV..RG23SAV
+        else if (r >= 25 && r <= 27) this.memory[0xFFFA + (r - 25)] = v; // RG25SAV..RG27SAV (V9958)
       }
 
       if ((r === 0 || r === 1) && display) {
@@ -2207,6 +2284,11 @@
         const fg = (v >> 4) & 0x0F;
         const bg = v & 0x0F;
         display.setColor(fg || null, bg, bg);
+      } else if (r === 9 && display) {
+        // V9938 R#9 bit 7 = LN (0 = 192 lines, 1 = 212 lines)
+        if (display.screenMode >= 5 && typeof display.setDisplayHeight === 'function') {
+          display.setDisplayHeight((v & 0x80) ? 212 : 192);
+        }
       } else if (r === 14) {
         this.vdpHighAddr = (v & 0x07) << 14;
       } else if (r === 16) {
@@ -2215,8 +2297,38 @@
       } else if (r === 17) {
         this.vdpIndReg = v & 0x3F;
         this.vdpIndNoInc = (v & 0x80) !== 0;
+      } else if (r === 19) {
+        this.vdpHBlankLine = v & 0xFF;
       } else if (r === 23 && display) {
         display.vScroll = v & 0xFF;
+        display.gfxDirty = true;
+        display.spritesDirty = true;
+      } else if (r === 25 && display) {
+        // V9958 R#25: bit0=SP2 (2-page H-scroll), bit1=MSK (8px left mask), bit3=YJK, bit4=YAE
+        display.hScrollTwoPage = (v & 0x01) !== 0;
+        display.hScrollMask8 = (v & 0x02) !== 0;
+        display.yjkMode = (v & 0x08) !== 0;
+        display.yaeMode = (v & 0x10) !== 0;
+        if (display.screenMode === 8 || display.screenMode >= 10) {
+          if (display.yjkMode && display.yaeMode) {
+            if (display.screenMode !== 10 && display.screenMode !== 11) display.screenMode = 10;
+          } else if (display.yjkMode) {
+            display.screenMode = 12;
+          } else {
+            display.screenMode = 8;
+          }
+          this.memory[0xFCAF] = display.screenMode;
+        }
+        display.gfxDirty = true;
+        display.spritesDirty = true;
+      } else if (r === 26 && display) {
+        // V9958 R#26: Coarse Horizontal Scroll (bits 0..5 = 0..63 in 8-pixel units)
+        display.hScrollCoarse = v & 0x3F;
+        display.gfxDirty = true;
+        display.spritesDirty = true;
+      } else if (r === 27 && display) {
+        // V9958 R#27: Fine Horizontal Scroll (bits 0..2 = 0..7 pixels)
+        display.hScrollFine = v & 0x07;
         display.gfxDirty = true;
         display.spritesDirty = true;
       } else if (r === 44 && this.vdpTransfer) {
@@ -2298,7 +2410,7 @@
       const idx = y * gw + x;
       const next = (typeof display.applyLogOp === 'function')
         ? display.applyLogOp(buf[idx], color, logOp)
-        : (color & (mode === 8 ? 0xFF : 0x0F));
+        : (color & (mode >= 8 ? 0xFF : 0x0F));
       buf[idx] = next;
       if (page === display.displayPage) display.gfxDirty = true;
     }
@@ -2330,6 +2442,12 @@
         return;
       }
       if (cmd >= 0x4 && this.onGraphicsActivity) this.onGraphicsActivity('VDP_CMD');
+      if (cmd === 0xA) { // LMCM (Logical VRAM-to-CPU pixel transfer via S#7)
+        this.vdpTransfer = { cmd: 0xA, sx, sy, nx, ny, stepX, stepY, ix: 0, iy: 0 };
+        this.vdpStatus7 = this.vdpGetPixel(sx, sy);
+        this.vdpStatus2 |= 0x81; // TR=1, CE=1
+        return;
+      }
       if (cmd === 0xB || cmd === 0xF) { // LMMC / HMMC (CPU -> VRAM transfer via R#44)
         const tDx = (cmd === 0xF) ? (dx & bMask) : dx;
         const tNx = (cmd === 0xF) ? (((nx + ppb - 1) & bMask) || ppb) : nx;
@@ -2347,7 +2465,7 @@
       }
       if (cmd === 0x6) { // SRCH
         const wantNeq = (arg & 0x02) !== 0;
-        const mask = mode === 8 ? 0xFF : (mode === 6 ? 3 : 15);
+        const mask = mode >= 8 ? 0xFF : (mode === 6 ? 3 : 15);
         const target = clr & mask;
         let found = false;
         let x = sx;
@@ -2480,9 +2598,26 @@
         this.memory[0xF3E7] = status; // STATFL
         return status;
       }
-      if (r === 1) return 0x00; // V9938 ID=0, FH=0
+      if (r === 1) return 0x04; // V9958 ID=2 (bits 5..1 = 00010b -> 0x04), FH=0
       if (r === 2) return this.vdpStatus2 & 0xFF; // CE=0 (ready), bit4=BD (SRCH found)
-      if (r === 7) return this.vdpStatus7 & 0xFF; // POINT result color
+      if (r === 7) {
+        const val = this.vdpStatus7 & 0xFF;
+        if (this.vdpTransfer && this.vdpTransfer.cmd === 0xA) {
+          const tr = this.vdpTransfer;
+          tr.ix++;
+          if (tr.ix >= tr.nx) {
+            tr.ix = 0;
+            tr.iy++;
+          }
+          if (tr.iy >= tr.ny) {
+            this.vdpTransfer = null;
+            this.vdpStatus2 &= ~0x81; // Clear TR and CE
+          } else {
+            this.vdpStatus7 = this.vdpGetPixel(tr.sx + tr.ix * tr.stepX, tr.sy + tr.iy * tr.stepY);
+          }
+        }
+        return val;
+      }
       if (r === 8) return this.vdpSearchX & 0xFF; // SRCH X low 8 bits
       if (r === 9) return 0xFE | ((this.vdpSearchX >> 8) & 1); // SRCH X bit 8
       return 0x00;
@@ -2493,7 +2628,7 @@
       const acpage = this.memory[0xFAF6] & 0x03;
       const mode = display ? (display.screenMode || 0) : 0;
       if (mode <= 4) return hl & 0x3FFF;
-      const highBit16 = (mode === 7 || mode === 8) ? ((acpage & 1) << 16) : ((acpage & 2) << 15);
+      const highBit16 = (mode >= 7) ? ((acpage & 1) << 16) : ((acpage & 2) << 15);
       return (highBit16 | (hl & 0xFFFF)) & 0x1FFFF;
     }
 
@@ -2561,14 +2696,14 @@
       if (typeof display.isBitmapMode === 'function' && display.isBitmapMode()) {
         let gx = this.memory[0xFCB7] | (this.memory[0xFCB8] << 8);
         let gy = this.memory[0xFCB9] | (this.memory[0xFCBA] << 8);
-        const col = this.memory[0xF3F2] & (display.screenMode === 8 ? 0xFF : 0x0F);
+        const col = this.memory[0xF3F2] & (display.screenMode >= 8 ? 0xFF : 0x0F);
         if (c === 0x0D) {
           gx = 0;
         } else if (c === 0x0A) {
           gy = (gy + 8) % (display.gfxHeight || 192);
         } else if (typeof display.drawGrpChar === 'function') {
           const logOp = this.getVdpLogOpName(this.memory[0xFB02]);
-          const bgCol = this.memory[0xF3EA] & (display.screenMode === 8 ? 0xFF : 0x0F);
+          const bgCol = this.memory[0xF3EA] & (display.screenMode >= 8 ? 0xFF : 0x0F);
           display.drawGrpChar(c, gx, gy, col, logOp, bgCol);
           gx += 8;
           const gw = display.gfxWidth || 256;
@@ -2702,11 +2837,41 @@
       return false;
     }
 
+    getRtcNow() {
+      return new Date(Date.now() + (this.rtcTimeOffsetMs || 0));
+    }
+
+    setRtcDate(year, month, day) {
+      let y = Math.floor(Number(year));
+      const m = Math.floor(Number(month));
+      const d = Math.floor(Number(day));
+      if (isNaN(y) || isNaN(m) || isNaN(d)) return false;
+      if (y >= 0 && y < 100) y = (y >= 80) ? (1900 + y) : (2000 + y);
+      if (y < 1980 || y > 2079 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+      const cur = this.getRtcNow();
+      const next = new Date(y, m - 1, d, cur.getHours(), cur.getMinutes(), cur.getSeconds(), cur.getMilliseconds());
+      if (next.getMonth() !== m - 1 || next.getDate() !== d) return false;
+      this.rtcTimeOffsetMs = next.getTime() - Date.now();
+      return true;
+    }
+
+    setRtcTime(hour, minute, second) {
+      const h = Math.floor(Number(hour));
+      const m = Math.floor(Number(minute));
+      const s = Math.floor(Number(second));
+      if (isNaN(h) || isNaN(m) || isNaN(s) || h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59) return false;
+      const cur = this.getRtcNow();
+      const next = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate(), h, m, s, 0);
+      this.rtcTimeOffsetMs = next.getTime() - Date.now();
+      return true;
+    }
+
     readRtcReg(blockAndReg) {
       const block = (blockAndReg >> 4) & 0x03;
       const reg = blockAndReg & 0x0F;
+      if (reg === 13) return (this.rtcBlock & 0x03) | 0x08;
       if (block === 0) {
-        const d = new Date();
+        const d = this.getRtcNow();
         const yr = Math.max(0, d.getFullYear() - 1980) % 100;
         switch (reg) {
           case 0: return d.getSeconds() % 10;
@@ -2731,7 +2896,30 @@
     writeRtcReg(blockAndReg, val) {
       const block = (blockAndReg >> 4) & 0x03;
       const reg = blockAndReg & 0x0F;
-      this.rtcRam[(block << 4) | reg] = val & 0x0F;
+      const v = val & 0x0F;
+      if (reg === 13) {
+        this.rtcBlock = v & 0x03;
+      }
+      this.rtcRam[(block << 4) | reg] = v;
+      if (block === 0 && reg <= 12) {
+        const d = this.getRtcNow();
+        let sec = d.getSeconds(), min = d.getMinutes(), hr = d.getHours();
+        let day = d.getDate(), mon = d.getMonth() + 1, yr = Math.max(0, d.getFullYear() - 1980) % 100;
+        if (reg === 0) sec = Math.floor(sec / 10) * 10 + (v % 10);
+        else if (reg === 1) sec = (v % 6) * 10 + (sec % 10);
+        else if (reg === 2) min = Math.floor(min / 10) * 10 + (v % 10);
+        else if (reg === 3) min = (v % 6) * 10 + (min % 10);
+        else if (reg === 4) hr = Math.floor(hr / 10) * 10 + (v % 10);
+        else if (reg === 5) hr = Math.min(23, (v & 3) * 10 + (hr % 10));
+        else if (reg === 7) day = Math.max(1, Math.floor(day / 10) * 10 + (v % 10));
+        else if (reg === 8) day = Math.max(1, Math.min(31, (v & 3) * 10 + (day % 10)));
+        else if (reg === 9) mon = Math.max(1, Math.min(12, Math.floor(mon / 10) * 10 + (v % 10)));
+        else if (reg === 10) mon = Math.max(1, Math.min(12, (v & 1) * 10 + (mon % 10)));
+        else if (reg === 11) yr = Math.floor(yr / 10) * 10 + (v % 10);
+        else if (reg === 12) yr = (v % 10) * 10 + (yr % 10);
+        const next = new Date(1980 + yr, mon - 1, day, hr, min, sec, d.getMilliseconds());
+        if (!isNaN(next.getTime())) this.rtcTimeOffsetMs = next.getTime() - Date.now();
+      }
     }
 
     /* --- MSX2 Sub-ROM Dispatcher (called via SUBROM &H015C / EXTROM &H015F / CALLF) --- */
@@ -2747,7 +2935,7 @@
             const y1 = this.memory[0xFCB5] | (this.memory[0xFCB6] << 8);
             const x2 = this.getBC();
             const y2 = this.getDE();
-            const col = this.memory[0xF3F2] & (display.screenMode === 8 ? 0xFF : 0x0F);
+            const col = this.memory[0xF3F2] & (display.screenMode >= 8 ? 0xFF : 0x0F);
             const logOp = this.getVdpLogOpName(this.memory[0xFB02]);
             try { display.drawLine(x1, y1, x2, y2, col, '', logOp); } catch (_) {}
           }
@@ -2763,18 +2951,21 @@
             const y1 = this.memory[0xFCB5] | (this.memory[0xFCB6] << 8);
             const x2 = this.getBC();
             const y2 = this.getDE();
-            const col = this.memory[0xF3F2] & (display.screenMode === 8 ? 0xFF : 0x0F);
+            const col = this.memory[0xF3F2] & (display.screenMode >= 8 ? 0xFF : 0x0F);
             const logOp = this.getVdpLogOpName(this.memory[0xFB02]);
             const mode = (subEntry === 0x00CD) ? 'BF' : 'B';
             try { display.drawLine(x1, y1, x2, y2, col, mode, logOp); } catch (_) {}
           }
           return true;
         }
-        case 0x00D1: { // CHGMOD (MSX2 SCREEN 0..8)
+        case 0x00D1: { // CHGMOD (MSX2/2+ SCREEN 0..8, 10..12)
           const m = this.a & 0xFF;
           if (display && typeof display.setScreen === 'function') {
             try { display.setScreen(m); } catch (_) {}
           }
+          const r25 = (m === 10 || m === 11) ? 0x18 : (m === 12 ? 0x08 : 0x00);
+          this.vdpRegs[25] = r25;
+          this.memory[0xFFFA] = r25;
           this.syncWorkAreaFromHost();
           if (m >= 1 && this.onGraphicsActivity) this.onGraphicsActivity('SUB_CHGMOD');
           return true;
@@ -2928,7 +3119,7 @@
           if (display && typeof display.putKanji === 'function') {
             const gx = this.memory[0xFCB7] | (this.memory[0xFCB8] << 8);
             const gy = this.memory[0xFCB9] | (this.memory[0xFCBA] << 8);
-            const col = this.memory[0xF3F2] & (display.screenMode === 8 ? 0xFF : 0x0F);
+            const col = this.memory[0xF3F2] & (display.screenMode >= 8 ? 0xFF : 0x0F);
             const logOp = this.getVdpLogOpName(this.memory[0xFB02]);
             try { display.putKanji(gx, gy, this.getBC(), col, logOp, this.a & 3); } catch (_) {}
             const nextX = (gx + 16) % (display.gfxWidth || 256);
@@ -2992,9 +3183,62 @@
         }
         return 0xFF;
       }
+      if (low === 0xA4) {
+        // MSX turboR PCM Data Read
+        return (audio && typeof audio.inPcmData === 'function') ? (audio.inPcmData() & 0xFF) : 0x80;
+      }
+      if (low === 0xA5) {
+        // MSX turboR PCM Status/Control Read (bits 4..5 = 15.75kHz counter, bit 1 = MUTE, bit 0 = ADC comp)
+        const cpuHz = this.cpuMode === 0 ? 3579545 : 7159090;
+        return (audio && typeof audio.inPcmCtrl === 'function')
+          ? (audio.inPcmCtrl(this.totalCycles + this.tStates, cpuHz) & 0xFF)
+          : 0x00;
+      }
       if (low === 0xA8) return this.primarySlotReg & 0xFF; // Primary Slot Register
       if (low === 0xA9) return this.readKeyMatrixRow(this.ppiPortC & 0x0F); // PPI Port B (Keyboard matrix)
       if (low === 0xAA) return this.ppiPortC & 0xFF; // PPI Port C
+      if (low === 0xB4) return this.rtcAddr & 0x0F; // MSX2 RP-5C01 RTC Address Latch
+      if (low === 0xB5) return this.readRtcReg((this.rtcBlock << 4) | (this.rtcAddr & 0x0F)) & 0x0F; // RP-5C01 RTC Data Read
+      if (low === 0xC0) {
+        // MSX-AUDIO (Y8950) Status Register
+        return (audio && typeof audio.inY8950Status === 'function')
+          ? (audio.inY8950Status(this.totalCycles + this.tStates) & 0xFF)
+          : 0xFF;
+      }
+      if (low === 0xC1) {
+        // MSX-AUDIO (Y8950) Data / ADPCM RAM Read
+        return (audio && typeof audio.inY8950Data === 'function') ? (audio.inY8950Data() & 0xFF) : 0xFF;
+      }
+      if (low === 0xE4) return this.s1990Addr & 0xFF; // S1990 Register Select
+      if (low === 0xE5) {
+        // S1990 Register Data Read
+        const r = this.s1990Addr & 0x0F;
+        if (r === 6) {
+          const z80Bit = this.cpuMode === 0 ? 0x20 : 0x00;
+          const dramBit = this.cpuMode === 2 ? 0x40 : 0x00;
+          return (this.s1990Regs[6] & 0x9F) | z80Bit | dramBit;
+        }
+        return this.s1990Regs[r] & 0xFF;
+      }
+      if (low === 0xE6 || low === 0xE7) {
+        // S1990 16-bit 255.68kHz (3.911us) Free-Running Counter
+        const cnt = this.getS1990Counter();
+        return low === 0xE6 ? (cnt & 0xFF) : ((cnt >> 8) & 0xFF);
+      }
+      if (low === 0xE8) {
+        // MSX-MIDI 8251 UART Data Read (RX FIFO)
+        return (audio && typeof audio.inMidiData === 'function') ? (audio.inMidiData() & 0xFF) : 0x00;
+      }
+      if (low === 0xE9) {
+        // MSX-MIDI 8251 UART Status Read
+        return (audio && typeof audio.inMidiStatus === 'function') ? (audio.inMidiStatus() & 0xFF) : 0x05;
+      }
+      if (low === 0xEA || low === 0xEB) {
+        return (audio && typeof audio.inMidiCtrl === 'function') ? (audio.inMidiCtrl(low) & 0xFF) : 0x00;
+      }
+      if (low >= 0xEC && low <= 0xEF) {
+        return (audio && typeof audio.inMidiPit === 'function') ? (audio.inMidiPit(low - 0xEC) & 0xFF) : 0x00;
+      }
       if (low >= 0xFC && low <= 0xFF) {
         const seg = this.mapperRegs[low - 0xFC] & 0x0F;
         return this.dos2Hook ? seg : (0xF0 | seg);
@@ -3084,12 +3328,55 @@
         return;
       }
       if (low === 0xA8) { this.setPrimarySlotReg(v); return; }
-      if (low === 0xAA) { this.ppiPortC = v; return; }
+      if (low === 0xAA) {
+        const prevBit7 = (this.ppiPortC >> 7) & 1;
+        this.ppiPortC = v;
+        const newBit7 = (v >> 7) & 1;
+        if (newBit7 !== prevBit7 && audio && typeof audio.outKeyClick === 'function') {
+          audio.outKeyClick(newBit7);
+        }
+        return;
+      }
+      if (low === 0xB4) { this.rtcAddr = v & 0x0F; return; } // MSX2 RP-5C01 RTC Address Latch
+      if (low === 0xB5) { this.writeRtcReg((this.rtcBlock << 4) | (this.rtcAddr & 0x0F), v & 0x0F); return; } // RP-5C01 RTC Data Write
+      if (low === 0xC0 && audio && typeof audio.outY8950Addr === 'function') { audio.outY8950Addr(v); return; }
+      if (low === 0xC1 && audio && typeof audio.outY8950Data === 'function') { audio.outY8950Data(v, this.totalCycles + this.tStates); return; }
       if (low >= 0xFC && low <= 0xFF) { this.setMapperReg(low - 0xFC, v); return; } // MSX2 Memory Mapper
       if (low === 0xA0 && audio && typeof audio.outPsgAddr === 'function') { audio.outPsgAddr(v); return; }
       if (low === 0xA1 && audio && typeof audio.outPsgData === 'function') { audio.outPsgData(v); return; }
+      if (low === 0xA4 && audio && typeof audio.outPcmData === 'function') { audio.outPcmData(v); return; }
+      if (low === 0xA5 && audio && typeof audio.outPcmCtrl === 'function') { audio.outPcmCtrl(v, this.totalCycles + this.tStates); return; }
       if (low === 0x7C && audio && typeof audio.outOpllAddr === 'function') { audio.outOpllAddr(v); return; }
       if (low === 0x7D && audio && typeof audio.outOpllData === 'function') { audio.outOpllData(v); return; }
+      if (low === 0xE4) { this.s1990Addr = v & 0x0F; return; }
+      if (low === 0xE5) {
+        const r = this.s1990Addr & 0x0F;
+        this.s1990Regs[r] = v;
+        if (r === 6) {
+          this.cpuMode = (v & 0x20) ? 0 : ((v & 0x40) ? 2 : 1);
+          if (typeof this.onCpuModeChange === 'function') this.onCpuModeChange(this.cpuMode);
+        }
+        return;
+      }
+      if (low === 0xE6) {
+        this.s1990CounterBaseCycles = this.totalCycles + this.tStates;
+        this.s1990CounterBaseMs = Date.now();
+        return;
+      }
+      if (low === 0xE8 && audio && typeof audio.outMidiData === 'function') { audio.outMidiData(v); return; }
+      if (low === 0xE9 && audio && typeof audio.outMidiCmd === 'function') { audio.outMidiCmd(v); return; }
+      if ((low === 0xEA || low === 0xEB) && audio && typeof audio.outMidiCtrl === 'function') { audio.outMidiCtrl(low, v); return; }
+      if (low >= 0xEC && low <= 0xEF && audio && typeof audio.outMidiPit === 'function') { audio.outMidiPit(low - 0xEC, v); return; }
+    }
+
+    getS1990Counter() {
+      const cpuHz = this.cpuMode === 0 ? 3579545 : 7159090;
+      const cycDelta = Math.max(0, (this.totalCycles + this.tStates) - this.s1990CounterBaseCycles);
+      if (cycDelta > 0) {
+        return Math.floor((cycDelta * 255682) / cpuHz) & 0xFFFF;
+      }
+      const wallTicks = Math.floor(Math.max(0, Date.now() - this.s1990CounterBaseMs) * 255.682);
+      return wallTicks & 0xFFFF;
     }
 
     /* --- Virtual Disk-ROM & PHYDIO (&H0144 / Slot 2 &H4010..&H401F) --- */
@@ -3233,6 +3520,14 @@
               this.mapperRam[seg * 16384 + (hl & 0x3FFF)] = this.e & 0xFF;
               if (((this.primarySlotReg >> (page * 2)) & 3) === 3) this.memory[hl] = this.e & 0xFF;
             } else if (prim === 1 && this.cartridge) {
+              if (this.cartridge.isSccAddr(hl)) {
+                const audio = this.host.audio;
+                if (audio && typeof audio.sccWrite === 'function') {
+                  audio.sccWrite(hl, this.e, this.cartridge.sccPlusEnabled);
+                }
+                this.pc = this.pop16();
+                return true;
+              }
               const patch = this.cartridge.write(hl, this.e);
               if (patch) {
                 const tp = (patch.base >> 14) & 3;
@@ -3259,7 +3554,7 @@
             this.pc = this.pop16();
             return true;
           }
-          if ((slot & 3) === 0 && this.ix >= 0x0008 && this.ix < 0x0186) { // Main-ROM BIOS (Page 0 switches to Slot 0 & restores to RAM on return)
+          if ((slot & 3) === 0 && this.ix >= 0x0008 && this.ix < 0x018C) { // Main-ROM BIOS (Page 0 switches to Slot 0 & restores to RAM on return)
             return this.handleMSXBIOS(this.ix);
           }
           if ((slot & 3) === 2 && this.disk && this.ix >= 0x4010 && this.ix <= 0x401F) {
@@ -3315,7 +3610,7 @@
           if (slot === this.memory[0xFAF8]) {
             this.handleSubROM(target);
             this.pc = nextRet;
-          } else if ((slot & 3) === 0 && target >= 0x0008 && target < 0x0186) {
+          } else if ((slot & 3) === 0 && target >= 0x0008 && target < 0x018C) {
             this.push16(nextRet);
             return this.handleMSXBIOS(target);
           } else {
@@ -3892,7 +4187,7 @@
           return true;
         }
         case 0x011A: { // SETATR: set ATRBYT (&HF3F2) = A (CY=1 if invalid)
-          const maxCol = (display && display.screenMode === 8) ? 255 : (display && display.screenMode === 6 ? 3 : 15);
+          const maxCol = (display && display.screenMode >= 8) ? 255 : (display && display.screenMode === 6 ? 3 : 15);
           if ((this.a & 0xFF) <= maxCol) {
             this.memory[0xF3F2] = this.a & 0xFF;
             this.flags.cy = 0;
@@ -4114,6 +4409,8 @@
         }
         case 0x0180: { // CHGCPU (MSX turboR): A bits 0..1 = CPU mode (0:Z80, 1:R800 ROM, 2:R800 DRAM)
           this.cpuMode = this.a & 0x03;
+          this.s1990Regs[6] = (this.s1990Regs[6] & 0x9F) | (this.cpuMode === 0 ? 0x20 : (this.cpuMode === 2 ? 0x40 : 0x00));
+          if (typeof this.onCpuModeChange === 'function') this.onCpuModeChange(this.cpuMode);
           this.pc = this.pop16();
           return true;
         }
@@ -4122,8 +4419,44 @@
           this.pc = this.pop16();
           return true;
         }
+        case 0x0186: { // PCMPLY (MSX turboR): A=speed(bits 7..6)/VRAM(bit0=0)/RAM(bit0=1), HL=addr, BC=len, D=ext
+          const speedCode = (this.a >> 6) & 0x03;
+          const isRam = (this.a & 0x01) !== 0;
+          const startLow = this.getHL();
+          const startAddr = isRam ? startLow : (((this.d & 0x01) << 16) | startLow);
+          const len = this.getBC() || 0x10000;
+          const safeLen = Math.min(len, isRam ? 0x10000 : 0x20000);
+          const samples = new Uint8Array(safeLen);
+          for (let i = 0; i < safeLen; i++) {
+            samples[i] = isRam
+              ? (this.readMem((startAddr + i) & 0xFFFF) & 0xFF)
+              : (this.vramRead17((startAddr + i) & 0x1FFFF) & 0xFF);
+          }
+          if (audio && typeof audio.playPcmBuffer === 'function') {
+            const rate = typeof audio.getPcmRateFromCode === 'function' ? audio.getPcmRateFromCode(speedCode) : 15750;
+            audio.playPcmBuffer(samples, rate);
+          }
+          this.flags.cy = 0;
+          this.pc = this.pop16();
+          return true;
+        }
+        case 0x0189: { // PCMREC (MSX turboR): record 8-bit PCM into VRAM (bit0=0) or RAM (bit0=1)
+          const isRam = (this.a & 0x01) !== 0;
+          const startLow = this.getHL();
+          const startAddr = isRam ? startLow : (((this.d & 0x01) << 16) | startLow);
+          const len = this.getBC() || 0x10000;
+          const safeLen = Math.min(len, isRam ? 0x10000 : 0x20000);
+          const fillVal = (audio && typeof audio.pcmRecFillByte === 'number') ? (audio.pcmRecFillByte & 0xFF) : 0x80;
+          for (let i = 0; i < safeLen; i++) {
+            if (isRam) this.writeMem((startAddr + i) & 0xFFFF, fillVal);
+            else this.vramWrite17((startAddr + i) & 0x1FFFF, fillVal, true);
+          }
+          this.flags.cy = 0;
+          this.pc = this.pop16();
+          return true;
+        }
         default: {
-          // Safe fallback for unimplemented BIOS addresses (< 0x0186)
+          // Safe fallback for unimplemented BIOS addresses (< 0x018C)
           if (this.biosTrace.length < 100) {
             this.biosTrace.push(`UNIMPL BIOS &H${entry.toString(16).toUpperCase().padStart(4, '0')}`);
           }
@@ -4164,18 +4497,18 @@
       }
 
       // Internal KEYINT return sentinels (ONLY active inside BIOS KEYINT with Page 0 = Slot 0 ROM;
-      // NEVER intercept 0x0188/0x0189 when Page 0 = TPA RAM in CP/M / MSX-DOS .COM programs!)
+      // NEVER intercept 0x01C0/0x01C1 when Page 0 = TPA RAM in CP/M / MSX-DOS .COM programs!)
       if (this.keyIntDepth > 0 && (!this.slotBankingActive || (this.primarySlotReg & 3) === 0)) {
-        if (this.pc === 0x0188) {
+        if (this.pc === 0x01C0) {
           if (this.memory[0xFD9F] !== 0xC9 && this.memory[0xFD9F] !== 0x00) {
-            this.push16(0x0189);
+            this.push16(0x01C1);
             this.pc = 0xFD9F;
           } else {
             this.popKeyIntFrame();
           }
           return true;
         }
-        if (this.pc === 0x0189) {
+        if (this.pc === 0x01C1) {
           this.popKeyIntFrame();
           return true;
         }
@@ -4187,8 +4520,8 @@
         return this.handleMSXBIOS(this.pc);
       }
 
-      // Intercept MSX-BIOS entry points (0x0008..0x0185) ONLY when Page 0 is Slot 0 (BIOS ROM)
-      if (this.pc >= 0x0008 && this.pc < 0x0186 && (!this.slotBankingActive || (this.primarySlotReg & 3) === 0)) {
+      // Intercept MSX-BIOS entry points (0x0008..0x018B) ONLY when Page 0 is Slot 0 (BIOS ROM)
+      if (this.pc >= 0x0008 && this.pc < 0x018C && (!this.slotBankingActive || (this.primarySlotReg & 3) === 0)) {
         this.tStates += 32;
         return this.handleMSXBIOS(this.pc);
       }
@@ -4513,10 +4846,10 @@
           this.iff2 = false;
           this.pushKeyIntFrame();
           if (hasKeyi) {
-            this.push16(0x0188); // KEYINT_AFTER_KEYI -> chains to H.TIMI
+            this.push16(0x01C0); // KEYINT_AFTER_KEYI -> chains to H.TIMI
             this.pc = 0xFD9A;
           } else {
-            this.push16(0x0189); // KEYINT_RET
+            this.push16(0x01C1); // KEYINT_RET
             this.pc = 0xFD9F;
           }
         }
