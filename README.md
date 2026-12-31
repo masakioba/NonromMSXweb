@@ -14,6 +14,7 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 ただし内蔵のMSX-DOS 2互換環境のほうが便利です。
 
 ## 説明聞くより見たほうが早い
+### MSX-BASIC サンプルゲーム
 これらが、Microst MSX-BASICのROMではなくてJavascriptの互換BASICインタプリターで動いていることに注目して欲しい。  
 互換性の高さが分かると思います。  
 [MSX-BASIC ゲーム : Bomber 1 Shiki RIKKO(一式陸攻)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/rikko.bas)  
@@ -41,6 +42,12 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 
 [MSX-BASIC ゲーム : GOMOKU (五目並べ)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/gomoku.bas)  
 コンピューターと対戦します。マウス操作も可。  
+
+### MSX-DOS ゲーム
+35年ぐらい前にBDS Cでコンパイルしたものです。現在はソースを紛失しています。  
+MSX-DOS無しでMSX-DOSゲームを起動できることを確認できます。
+
+[MSX-DOS ゲーム : spc3.com (落ち物ゲーム)](https://masakioba.github.io/NonromMSXweb/?run=samplecom/spc3.com) 
 
 ## 機能
 - MSX-BASIC 互換 (Javascript。ROMではない)
