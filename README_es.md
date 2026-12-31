@@ -23,7 +23,7 @@ También puede arrancar el MSX-DOS original (`MSX-DOS.SYS`, `COMMAND.COM`), aunq
 Fíjate en que todos estos juegos se ejecutan en un **intérprete compatible con MSX-BASIC escrito en JavaScript**, y no en la ROM de Microsoft MSX-BASIC.  
 Así podrás comprobar su alto nivel de compatibilidad.  
 
-[MSXturboR y Prueba de sonido](sndtest.bas)
+[MSXturboR y Prueba de sonido](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/sndtest.bas)
 
 [Juego MSX-BASIC: Bomber 1 Shiki RIKKO](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/rikko.bas)  
 Un juego de bombardeo en el que esquivas ataques de cazas Wildcat... o esa es la intención. Compatible con ratón.
