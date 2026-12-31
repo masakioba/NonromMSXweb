@@ -15139,6 +15139,20 @@
 
 
 
+        await this.bloadBytes(bytes, name, { autoRun, isVram, offset });
+
+      }
+
+      async bloadBytes(bytes, name = 'REMOTE.BIN', opts = {}) {
+
+        if (!bytes || bytes.length < 7 || bytes[0] !== 0xFE) throw new Error('Bad file mode');
+
+        const autoRun = !!opts.autoRun;
+
+        const isVram = !!opts.isVram;
+
+        const offset = Math.floor(Number(opts.offset || 0));
+
         const startAddr = bytes[1] | (bytes[2] << 8);
 
         const endAddr = bytes[3] | (bytes[4] << 8);
@@ -22001,11 +22015,13 @@
 
         const upper = name.toUpperCase();
 
-        if (dos2Vfs) await dos2Vfs.putFileInDir('C', '/', upper, bytes);
+        interp.resetColors();
 
-        else await interp.binDisk.save(upper, bytes);
+        screenEl.focus();
 
-        await interp.processLine(`BLOAD "${upper}",R`);
+        await interp.bloadBytes(bytes, upper, { autoRun: true });
+
+        screenEl.focus();
 
         return true;
 
@@ -22015,11 +22031,15 @@
 
         const upper = name.toUpperCase();
 
-        if (!dos2Vfs) initDos2Subsystem();
+        const ok = await enterDos2Mode({ skipPrompt: true });
 
-        if (dos2Vfs) await dos2Vfs.putFileInDir('C', '/', upper, bytes);
+        if (!ok || !dos2Shell || !dos2Term) return false;
 
-        await runComFromBasic(upper);
+        interp.resetColors();
+
+        dos2Term.print(`${dos2Shell.getPromptStr()}${upper}\r\n`);
+
+        await dos2Shell.executeCom({ name: upper, data: bytes }, '', []);
 
         return true;
 
@@ -22266,10 +22286,10 @@
         'MSX_BUILTIN_CR3COM_B64'
       );
       const s3 = await seedOne(
-        'msx2_basic_spc2com_seeded_v1',
-        'SPC2.COM',
-        typeof MSX_BUILTIN_SPC2COM_B64 === 'string' ? MSX_BUILTIN_SPC2COM_B64 : '',
-        'MSX_BUILTIN_SPC2COM_B64'
+        'msx2_basic_spc3com_seeded_v1',
+        'SPC3.COM',
+        typeof MSX_BUILTIN_SPC3COM_B64 === 'string' ? MSX_BUILTIN_SPC3COM_B64 : '',
+        'MSX_BUILTIN_SPC3COM_B64'
       );
       if (s1 || s2 || s3) {
         renderBinList();
@@ -22707,7 +22727,7 @@
 'xxxx [Enter] run xxxx.com (CP/M ,MSX-DOS 1/2 on MSX2Like)\r\n' +
 'xxxx.bas [Enter] go to BASIC and run xxxx.bas (MSX2Like-BASIC)\r\n' +
 'bload "xxxx.bin",r [Enter] go to BASIC and run xxxx.bin (Machine code)\r\n' +
-'MSX software for testing spc2.com(Japanese), cr3.com, cr3.bin\r\n\r\n');
+'MSX software for testing spc3.com, cr3.com, cr3.bin\r\n\r\n');
         if (!opts.skipPrompt) dos2Term.showPrompt();
       } else if (!opts.skipPrompt) {
         dos2Term.print('\r\n');
