@@ -44,7 +44,7 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 コンピューターと対戦します。マウス操作も可。  
 
 ### MSX-DOS サンプルゲーム
-**MSX-DOS無しでMSX-DOSのゲームが起動することを確認できます。 ** 
+**MSX-DOS無しでMSX-DOSのゲームが起動することを確認できます。** 
 
 [MSX-DOS ゲーム : spc3.com (落ち物ゲーム)](https://masakioba.github.io/NonromMSXweb/?run=samplecom/spc3.com) 
 35年ぐらい前にBDS Cでコンパイルしたものです。現在はソースを紛失しています。  
