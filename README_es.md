@@ -78,6 +78,7 @@ Aunque, claro está, cabe preguntarse qué sentido tiene resolverlo unos 42 año
 - Emulador compatible con CPU R800 (JavaScript)
 - Compatible con llamadas al sistema de MSX-DOS 2 (JavaScript, sin ROM ni archivos de sistema de Microsoft)
 - Compatible con llamadas al sistema de MSX-DOS (JavaScript, sin archivos de sistema de Microsoft, aunque también es capaz de arrancar el MSX-DOS original de Microsoft)
+- Compatible con sonido PCM (Javscript)
 - Compatible con sonido PSG (JavaScript)
 - Compatible con sonido FM (JavaScript)
 - Idiomas de la interfaz web: inglés, español y japonés
