@@ -22,7 +22,7 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 これらが、Microst MSX-BASICのROMではなくてJavascriptの互換BASICインタプリターで動いていることに注目して欲しい。  
 互換性の高さが分かると思います。  
 
-[MSXturboR とサウンドテスト](sndtest.bas)  
+[MSXturboR とサウンドテスト](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/sndtest.bas)  
 
 [MSX-BASIC ゲーム : Bomber 1 Shiki RIKKO(一式陸攻)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/rikko.bas)  
 ワイルドキャット戦闘機からの攻撃を避けて爆撃するゲーム ....のつもり。マウス操作も可。  
