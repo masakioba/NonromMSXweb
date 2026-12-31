@@ -21,6 +21,9 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 ### MSX-BASIC サンプルゲーム
 これらが、Microst MSX-BASICのROMではなくてJavascriptの互換BASICインタプリターで動いていることに注目して欲しい。  
 互換性の高さが分かると思います。  
+
+[MSXturboR とサウンドテスト](sndtest.bas)  
+
 [MSX-BASIC ゲーム : Bomber 1 Shiki RIKKO(一式陸攻)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/rikko.bas)  
 ワイルドキャット戦闘機からの攻撃を避けて爆撃するゲーム ....のつもり。マウス操作も可。  
 
@@ -70,7 +73,7 @@ MSX-DOSが誕生して42年ぐらい経った今、問題を解決して何の�
 ## 機能
 - MSX-BASIC 互換 (Javascript。ROMではない)
 - MSX-BIOS 互換 (Javascript。ROMではない)
-- MSX2 VDP V9938 互換 (Javascript)
+- MSX2 VDP V9958 互換 (Javascript)
 - R800 CPU 互換 (Javascript。エミュレーター)
 - MSX-DOS 2 システムコール互換 (Javascript。ROM及びMicrosoftのシステムファイルではない)
 - MSX-DOS システムコール互換 (Javascript。Microsoftのシステムファイルではない。ただし能力的にはMcrosoftのMSX-DOSを起動することも可能)
