@@ -21,7 +21,9 @@ También puede arrancar el MSX-DOS original (`MSX-DOS.SYS`, `COMMAND.COM`), aunq
 
 ### Juegos de ejemplo en MSX-BASIC
 Fíjate en que todos estos juegos se ejecutan en un **intérprete compatible con MSX-BASIC escrito en JavaScript**, y no en la ROM de Microsoft MSX-BASIC.  
-Así podrás comprobar su alto nivel de compatibilidad.
+Así podrás comprobar su alto nivel de compatibilidad.  
+
+[MSXturboR y Prueba de sonido](sndtest.bas)
 
 [Juego MSX-BASIC: Bomber 1 Shiki RIKKO](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/rikko.bas)  
 Un juego de bombardeo en el que esquivas ataques de cazas Wildcat... o esa es la intención. Compatible con ratón.
@@ -72,7 +74,7 @@ Aunque, claro está, cabe preguntarse qué sentido tiene resolverlo unos 42 año
 ## Características
 - Compatible con MSX-BASIC (JavaScript, sin ROM)
 - Compatible con MSX-BIOS (JavaScript, sin ROM)
-- Compatible con VDP V9938 de MSX2 (JavaScript)
+- Compatible con VDP V9958 de MSXturboR (JavaScript)
 - Emulador compatible con CPU R800 (JavaScript)
 - Compatible con llamadas al sistema de MSX-DOS 2 (JavaScript, sin ROM ni archivos de sistema de Microsoft)
 - Compatible con llamadas al sistema de MSX-DOS (JavaScript, sin archivos de sistema de Microsoft, aunque también es capaz de arrancar el MSX-DOS original de Microsoft)
