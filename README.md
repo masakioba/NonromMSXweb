@@ -43,11 +43,16 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 [MSX-BASIC ゲーム : GOMOKU (五目並べ)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/gomoku.bas)  
 コンピューターと対戦します。マウス操作も可。  
 
-### MSX-DOS ゲーム
-35年ぐらい前にBDS Cでコンパイルしたものです。現在はソースを紛失しています。  
-MSX-DOS無しでMSX-DOSゲームを起動できることを確認できます。
+### MSX-DOS サンプルゲーム
+**MSX-DOS無しでMSX-DOSのゲームが起動することを確認できます。 ** 
 
 [MSX-DOS ゲーム : spc3.com (落ち物ゲーム)](https://masakioba.github.io/NonromMSXweb/?run=samplecom/spc3.com) 
+35年ぐらい前にBDS Cでコンパイルしたものです。現在はソースを紛失しています。  
+
+MSX現役時代からMSX-DOSのソフトウェアを実行するのにMSX-DOSが必要という欠点がありました。  
+MSX-DOSを公式の手段で入手する方法が無くなってからは更にMSX-DOSを扱いにくくなっていました。  
+**この問題をNoromMSXwebが解決しました。**  
+MSX-DOSが誕生して42年ぐらい経った今、問題を解決して何の意味があるのかは疑問ではありますが。  
 
 ## 機能
 - MSX-BASIC 互換 (Javascript。ROMではない)
