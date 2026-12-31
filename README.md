@@ -3,6 +3,7 @@
 [NonromMSXweb : MSX互換環境をプレイする](https://masakioba.github.io/NonromMSXweb/)
 
 MSXをウェブで再現する実行環境です。  
+MSXを知らない人やMSXに興味がない人でも低解像度ミニゲームに向いたBASICインタプリターとして楽しめます。  
 MSX-BASICやMSX-DOSの上のゲームやツールを手軽に動かせます。
 Javascriptでシステムを実装しています。  
 従来の方式のエミュレーターとは異なり新しい方式です。  
