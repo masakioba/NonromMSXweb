@@ -26,10 +26,10 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 [MSX-BASIC ゲーム : Typing Shooter (キーボード・タイピングゲーム)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/typingsh.bas)  
 左から右に進んで襲ってくるアルファベットを一番左の文字から順番に撃ち落とすタイピングゲームです。  
 一番左のアルファベットを打つと弾が出てアルファベットを撃ち落とせます。  
-弾が左の自分が乗っているロケットに衝突するとゲームオーバーです。  
+弾が左の自分が乗っているロケットに衝突するとゲームオーバーです。マウス操作も可だが難易度が上がる。  
 
 [MSX-BASIC ゲーム : Down River (川下りゲーム)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/downrive.bas)  
-岸にぶつからないように川下りをします。カーソル左右。。 
+岸にぶつからないように川下りをします。カーソル左右。マウス操作も可。  
 
 [MSX-BASIC ゲーム : Briks (ブロック崩し)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/briks.bas)  
 カーソル左右。マウス操作も可。  
@@ -47,7 +47,7 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 **MSX-DOS無しでMSX-DOSのゲームが起動することを確認できます。** 
 
 [MSX-DOS ゲーム : spc3.com (落ち物ゲーム)](https://masakioba.github.io/NonromMSXweb/?run=samplecom/spc3.com) 
-35年ぐらい前にBDS Cでコンパイルしたものです。現在はソースを紛失しています。  
+マウス操作不可。35年ぐらい前にBDS Cでコンパイルしたものです。現在はソースを紛失しています。  
 
 MSX現役時代からMSX-DOSのソフトウェアを実行するのにMSX-DOSが必要という欠点がありました。  
 MSX-DOSを公式の手段で入手する方法が無くなってからは更にMSX-DOSを扱いにくくなっていました。  
