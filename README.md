@@ -23,6 +23,8 @@ It can also boot genuine MSX-DOS (`MSX-DOS.SYS`, `COMMAND.COM`), though the buil
 Please note that all of these are running on a **JavaScript MSX-BASIC compatible interpreter**, not on Microsoft's MSX-BASIC ROM.  
 You can see just how high the compatibility is.
 
+[MSXturboR and Sound Test](sndtest.bas)
+
 [MSX-BASIC Game: Bomber 1 Shiki RIKKO (G4M Betty)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/rikko.bas)  
 A bombing game where you dodge Wildcat fighters and attack targets... or at least that's the idea. Mouse supported.
 
@@ -72,7 +74,7 @@ Admittedly, whether solving it roughly 42 years after MSX-DOS was born actually 
 ## Features
 - MSX-BASIC compatible interpreter (JavaScript — no ROM)
 - MSX-BIOS compatible layer (JavaScript — no ROM)
-- MSX2 VDP V9938 compatible graphics (JavaScript)
+- MSX2 VDP V9958 compatible graphics (JavaScript)
 - R800 CPU compatible emulator (JavaScript)
 - MSX-DOS 2 system call compatibility (JavaScript — no ROM or Microsoft system files)
 - MSX-DOS system call compatibility (JavaScript — no Microsoft system files required, though it is also capable of booting genuine Microsoft MSX-DOS)
