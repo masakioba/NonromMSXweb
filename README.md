@@ -23,7 +23,7 @@ It can also boot genuine MSX-DOS (`MSX-DOS.SYS`, `COMMAND.COM`), though the buil
 Please note that all of these are running on a **JavaScript MSX-BASIC compatible interpreter**, not on Microsoft's MSX-BASIC ROM.  
 You can see just how high the compatibility is.
 
-[MSXturboR and Sound Test]((https://masakioba.github.io/NonromMSXweb/?run=basicsrc/sndtest.bas) )
+[MSXturboR and Sound Test](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/sndtest.bas)
 
 [MSX-BASIC Game: Bomber 1 Shiki RIKKO (G4M Betty)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/rikko.bas)  
 A bombing game where you dodge Wildcat fighters and attack targets... or at least that's the idea. Mouse supported.
