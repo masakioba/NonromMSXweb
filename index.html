@@ -7478,7 +7478,13 @@
 
         if (buf) {
 
-          buf.fill(this.bgColor & this.getMaxColor());
+          const fillVal = (this.screenMode === 10 && this.bgColor <= 15)
+
+            ? (((this.bgColor & 0x0F) << 4) | 0x08)
+
+            : (this.bgColor & this.getMaxColor());
+
+          buf.fill(fillVal);
 
           this.gfxDirty = true;
 
@@ -8296,15 +8302,35 @@
 
         if (!buf) return;
 
+        const isSc10 = this.screenMode === 10;
+
         const fc = this.clampColor(fillColor);
 
         const bc = borderColor !== null && borderColor !== undefined ? this.clampColor(borderColor) : fc;
+
+        const fcIsSc10Pal = isSc10 && fc <= 15;
+
+        const bcIsSc10Pal = isSc10 && bc <= 15;
+
+        const fcEncoded = fcIsSc10Pal ? (((fc & 0x0F) << 4) | 0x08) : fc;
+
+        const bcEncoded = bcIsSc10Pal ? (((bc & 0x0F) << 4) | 0x08) : bc;
+
+        const fcMask = (isSc10 && (fcIsSc10Pal || (fc & 0x08))) ? 0xF8 : 0xFF;
+
+        const bcMask = (isSc10 && (bcIsSc10Pal || (bc & 0x08))) ? 0xF8 : 0xFF;
+
+        const fcCmp = fcEncoded & fcMask;
+
+        const bcCmp = bcEncoded & bcMask;
+
+        const isStop = (pix) => ((pix & bcMask) === bcCmp) || ((pix & fcMask) === fcCmp);
 
         const target = buf[startY * w + startX];
 
 
 
-        if (target === fc || target === bc) return;
+        if (isStop(target)) return;
 
 
 
@@ -8328,13 +8354,13 @@
 
           const cur = buf[idx];
 
-          if (cur === bc || cur === fc) continue;
+          if (isStop(cur)) continue;
 
 
 
           let lx = x;
 
-          while (lx > 0 && !visited[y * w + (lx - 1)] && buf[y * w + (lx - 1)] !== bc && buf[y * w + (lx - 1)] !== fc) {
+          while (lx > 0 && !visited[y * w + (lx - 1)] && !isStop(buf[y * w + (lx - 1)])) {
 
             lx--;
 
@@ -8342,7 +8368,7 @@
 
           let rx = x;
 
-          while (rx < w - 1 && !visited[y * w + (rx + 1)] && buf[y * w + (rx + 1)] !== bc && buf[y * w + (rx + 1)] !== fc) {
+          while (rx < w - 1 && !visited[y * w + (rx + 1)] && !isStop(buf[y * w + (rx + 1)])) {
 
             rx++;
 
@@ -8354,7 +8380,7 @@
 
             const pIdx = y * w + px;
 
-            buf[pIdx] = fc;
+            buf[pIdx] = fcIsSc10Pal ? (fcEncoded | (buf[pIdx] & 0x07)) : fc;
 
             visited[pIdx] = 1;
 
@@ -8362,7 +8388,7 @@
 
               const up = (y - 1) * w + px;
 
-              if (!visited[up] && buf[up] !== bc && buf[up] !== fc) {
+              if (!visited[up] && !isStop(buf[up])) {
 
                 stack[sp++] = px; stack[sp++] = y - 1;
 
@@ -8374,7 +8400,7 @@
 
               const dn = (y + 1) * w + px;
 
-              if (!visited[dn] && buf[dn] !== bc && buf[dn] !== fc) {
+              if (!visited[dn] && !isStop(buf[dn])) {
 
                 stack[sp++] = px; stack[sp++] = y + 1;
 
