@@ -43,7 +43,7 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 [MSX-BASIC ゲーム : OCTOPUS](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/octopus.bas)  
 潜水して宝を取って船に持ち帰ります。一度に持てる宝は三つまで。一度宝を取ると1秒間宝を取れません。蛸に捕まって食べられないようにします。カーソル左右。マウス操作も可。  
 
-[MSX-BASIC ゲーム : Beacon](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/beacon.bas)  
+[MSX-BASIC ゲーム : Beacon2 (PCM)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/beacon2.bas)  
 灯台で光を照らし遭難した船を助けるゲーム。SCREEN 10とPCM音源が動くかテストするのが目的。カーソル左右。マウス操作も可。 
 
 [MSX-BASIC ゲーム : Down River (川下りゲーム)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/downrive.bas)  
