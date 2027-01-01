@@ -44,7 +44,7 @@ Si un enemigo choca con tu cohete a la izquierda, pierdes la partida. Admite rat
 [Juego MSX-BASIC: OCTOPUS](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/octopus.bas)  
 Bucea para recoger tesoros y llevarlos de vuelta al barco. Puedes llevar hasta 3 tesoros a la vez, con una pausa mínima de 1 segundo entre cada recogida. ¡Evita que el pulpo gigante te atrape! Flechas izquierda/derecha. Compatible con ratón.
 
-[Juego MSX-BASIC: Beacon](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/beacon.bas)  
+[Juego MSX-BASIC: Beacon2 (PCM)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/beacon2.bas)  
 Un juego en el que iluminas con el haz de un faro para rescatar barcos en peligro. Su propósito es probar
   si funcionan SCREEN 10 y el sonido PCM. Teclas de flecha izquierda/derecha. También se puede controlar con el ratón.
 
