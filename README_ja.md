@@ -17,6 +17,8 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 本物のMSX-DOS(MSX-DOS.SYS , COMMAND.COM)を動かすこともできます。  
 ただし内蔵のMSX-DOS 2互換環境のほうが便利です。
 
+## C++でWindows版その他OS版も作っています。(順次公開します。)　
+
 ## 説明聞くより見たほうが早い
 ### MSX-BASIC サンプルゲーム
 これらが、Microst MSX-BASICのROMではなくてJavascriptの互換BASICインタプリターで動いていることに注目して欲しい。  
