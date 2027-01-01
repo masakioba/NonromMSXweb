@@ -1536,18 +1536,29 @@
       this.iff1 = true;
       this.iff2 = true;
       this.im = 1;
-      // Standard MSX Disk-ROM passes CY=0 (normal boot), C=mediaId
+      // Authentic MSX Disk-ROM 2-pass boot protocol:
+      // Pass 1 (CY=0): called before Disk-BASIC/BDOS init (DSKIO-only boot sectors run here;
+      //   BDOS &HF37D boot sectors start with RET NC (0xD0) and return immediately).
+      // Pass 2 (CY=1): called after Disk-BASIC/BDOS init (RET NC falls through and runs boot loader).
       this.flags.cy = 0;
       this.c = boot.mediaId & 0xFF;
 
-      const cyclesBefore = this.totalCycles;
+      let cyclesBefore = this.totalCycles + this.tStates;
+      let ranCycles = 0;
       try {
         await this.runAsync(boot.entryAddr, 0, shouldStop, true);
+        ranCycles = (this.totalCycles + this.tStates) - cyclesBefore;
+        if (!shouldStop() && this.flags.cy === 0 && ranCycles < 200) {
+          this.flags.cy = 1;
+          this.c = boot.mediaId & 0xFF;
+          cyclesBefore = this.totalCycles + this.tStates;
+          await this.runAsync(boot.entryAddr, 0, shouldStop, true);
+          ranCycles = (this.totalCycles + this.tStates) - cyclesBefore;
+        }
       } finally {
         this.ejectCartridge();
       }
 
-      const ranCycles = this.totalCycles - cyclesBefore;
       // If boot sector returned with CY=1 (declined custom boot) without user stopping, fall back to FAT12
       if (!shouldStop() && this.flags.cy === 1 && ranCycles < 50000) {
         return { mode: 'FALLBACK_FAT12', disk, boot };
