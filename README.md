@@ -44,7 +44,7 @@ If an enemy collides with your rocket on the left, it's Game Over. Mouse support
 [MSX-BASIC Game: OCTOPUS](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/octopus.bas)  
 Dive underwater to grab treasure and carry it back to the boat. You can carry up to 3 treasures at once, with a 1-second cooldown between grabs. Avoid getting caught and eaten by the giant octopus! Left/Right arrow keys. Mouse supported.
 
-[MSX-BASIC Game : Beacon](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/beacon.bas)  
+[MSX-BASIC Game : Beacon2 (PCM)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/beacon2.bas)  
 A game where you shine a lighthouse beam to rescue ships in distress. Its purpose is to test whether
   SCREEN 10 and PCM sound work. Left/Right arrow keys. Mouse control is also supported.
 
