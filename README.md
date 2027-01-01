@@ -70,6 +70,9 @@ Play against the computer. Mouse supported.
 [MSX-BASIC Game: GOMOKU (Five in a Row)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/gomoku.bas)  
 Play against the computer. Mouse supported.
 
+[MSX-BASIC Game: GO7 (GO 7x7)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/go7.bas)  
+Play against the computer. Mouse supported.
+
 ### MSX-DOS Sample Game
 **You can see an MSX-DOS game boot and run without MSX-DOS itself.**
 
