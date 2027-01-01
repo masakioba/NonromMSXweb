@@ -17,6 +17,8 @@ Graphics-using MSX software runs in both the MSX-BASIC compatible and MSX-DOS 2 
 It supports ROM images, disk images, cassette tape images, and ZIP files used directly as virtual disks.  
 It can also boot genuine MSX-DOS (`MSX-DOS.SYS`, `COMMAND.COM`), though the built-in MSX-DOS 2 compatible environment is much more convenient.
 
+## I am also developing C++ versions for Windows and other OSes. (They will be released sequentially.)
+
 ## Seeing Is Believing
 
 ### MSX-BASIC Sample Games
