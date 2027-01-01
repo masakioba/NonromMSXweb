@@ -17,6 +17,8 @@ Puedes ejecutar software MSX con gráficos tanto en el entorno compatible con MS
 Admite imágenes ROM, imágenes de disco, imágenes de casete y archivos ZIP usados directamente como discos virtuales.  
 También puede arrancar el MSX-DOS original (`MSX-DOS.SYS`, `COMMAND.COM`), aunque el entorno MSX-DOS 2 integrado resulta mucho más cómodo.
 
+##  También estoy desarrollando versiones en C++ para Windows y otros sistemas operativos. (Se publicarán progresivamente.)
+
 ## Mejor verlo que leerlo
 
 ### Juegos de ejemplo en MSX-BASIC
