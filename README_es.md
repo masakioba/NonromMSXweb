@@ -70,6 +70,9 @@ Juega contra la computadora. Compatible con ratón.
 [Juego MSX-BASIC: GOMOKU (Cinco en línea)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/gomoku.bas)  
 Juega contra la computadora. Compatible con ratón.
 
+[Juego MSX-BASIC: GO7 (GO 7x7)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/go7.bas)  
+Juega contra la computadora. Compatible con ratón.
+
 ### Juego de ejemplo en MSX-DOS
 **Puedes comprobar cómo arranca un juego de MSX-DOS sin necesidad de tener MSX-DOS.**
 
