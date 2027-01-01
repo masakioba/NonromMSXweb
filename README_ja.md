@@ -68,6 +68,9 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 [MSX-BASIC ゲーム : GOMOKU (五目並べ)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/gomoku.bas)  
 コンピューターと対戦します。マウス操作も可。  
 
+[MSX-BASIC ゲーム : GO7 (七路盤 囲碁)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/go7.bas)  
+コンピューターと対戦します。マウス操作も可。 
+
 ### MSX-DOS サンプルゲーム
 **MSX-DOS無しでMSX-DOSのゲームが起動することを確認できます。** 
 
