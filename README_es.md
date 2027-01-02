@@ -48,6 +48,9 @@ Bucea para recoger tesoros y llevarlos de vuelta al barco. Puedes llevar hasta 3
 Juego de desplazamiento lateral en el que esquivas obstáculos Desplazamiento horizontal con el V9958.  
 Usa las flechas ↑ y ↓. También puedes jugar con el ratón.
 
+[Juego MSX-BASIC: TURBO DRIFT (carrera de coches)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/tdrift.bas)  
+Juega contra la computadora. Compatible con ratón.
+
 [Juego MSX-BASIC: Beacon2 (PCM)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/beacon2.bas)  
 Un juego en el que iluminas con el haz de un faro para rescatar barcos en peligro. Su propósito es probar
   si funcionan SCREEN 10 y el sonido PCM. Teclas de flecha izquierda/derecha. También se puede controlar con el ratón.
