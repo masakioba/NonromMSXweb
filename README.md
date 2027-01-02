@@ -64,6 +64,9 @@ Mouse controlled.
 [MSX-BASIC Game: Quoridor (Board Game)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/quoridor.bas)  
 Mouse supported. Reach the farthest row on your opponent's side to win. Move 1 square up, down, left, or right, or place a wall to block your opponent's path. Completely sealing off a player's route is forbidden—at least one path to the goal must remain open. There are 20 walls total (10 each); walls cannot overlap by even a single square. When face-to-face with your opponent with no wall between or behind them, you may jump straight over them; if a wall is directly behind them, you may step diagonally to either open side.
 
+[MSX-BASIC Game: CHECKERS](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/checkers.bas)  
+Play against the computer. Mouse supported.
+
 [MSX-BASIC Game: REVERSI](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/reversi.bas)  
 Play against the computer. Mouse supported.
 
