@@ -48,6 +48,10 @@ Dive underwater to grab treasure and carry it back to the boat. You can carry up
 Side-scrolling obstacle-dodging game. V9958 H-Scroll.  
 Up/Down arrow keys. Mouse control is also supported.
 
+
+[MSX-BASIC Game: TRUBO DRIFT (car race)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/tdrift.bas)  
+Keyborad and Mouse supported.
+
 [MSX-BASIC Game : Beacon2 (PCM)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/beacon2.bas)  
 A game where you shine a lighthouse beam to rescue ships in distress. Its purpose is to test whether
   SCREEN 10 and PCM sound work. Left/Right arrow keys. Mouse control is also supported.
