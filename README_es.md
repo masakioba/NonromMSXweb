@@ -49,7 +49,7 @@ Juego de desplazamiento lateral en el que esquivas obstáculos Desplazamiento ho
 Usa las flechas ↑ y ↓. También puedes jugar con el ratón.
 
 [Juego MSX-BASIC: TURBO DRIFT (carrera de coches)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/tdrift.bas)  
-Juega contra la computadora. Compatible con ratón.
+Compatible con ratón.
 
 [Juego MSX-BASIC: Beacon2 (PCM)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/beacon2.bas)  
 Un juego en el que iluminas con el haz de un faro para rescatar barcos en peligro. Su propósito es probar
