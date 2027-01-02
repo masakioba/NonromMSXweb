@@ -47,6 +47,9 @@ ROMイメージ、ディスクイメージ、カセットテープイメージ�
 横スクロール障害物よけゲーム。 V9958 横スクロール。  
 上下カーソルキー。マウス操作も可。  
 
+[Juego MSX-BASIC: TURBO DRIFT (カーレース)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/tdrift.bas)  
+マウス操作も可。
+
 [MSX-BASIC ゲーム : Beacon2 (PCM)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/beacon2.bas)  
 灯台で光を照らし遭難した船を助けるゲーム。SCREEN 10とPCM音源が動くかテストするのが目的。カーソル左右。マウス操作も可。 
 
