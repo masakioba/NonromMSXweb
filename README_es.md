@@ -64,6 +64,9 @@ Control con ratón.
 [Juego MSX-BASIC: Quoridor (Juego de mesa)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/quoridor.bas)  
 Compatible con ratón. Gana quien llegue primero a la fila más alejada del rival. En cada turno puedes moverte 1 casilla arriba, abajo, izquierda o derecha, o colocar una barrera para obstaculizar al oponente. Está prohibido cerrar completamente el paso: siempre debe quedar al menos un camino libre hasta la meta. Hay 20 barreras en total (10 cada uno) y no pueden superponerse ni una sola casilla. Si estás frente a frente con el rival sin barrera entre ambos ni detrás de él, puedes saltarlo; si detrás del rival hay una barrera, puedes moverte 1 casilla en diagonal hacia un lado libre.
 
+[Juego MSX-BASIC: CHECKERS](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/checkers.bas)  
+Juega contra la computadora. Compatible con ratón.
+
 [Juego MSX-BASIC: REVERSI (Othello)](https://masakioba.github.io/NonromMSXweb/?run=basicsrc/reversi.bas)  
 Juega contra la computadora. Compatible con ratón.
 
